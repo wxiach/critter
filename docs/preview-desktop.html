@@ -1,0 +1,677 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Critter — 桌面互动概念预览</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 20px;
+      min-height: 100vh;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: #2b1d14;
+      color: #f6e2b8;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      user-select: none;
+    }
+    .app {
+      width: 100%;
+      max-width: 900px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .title {
+      font-size: 18px;
+      font-weight: 800;
+      letter-spacing: 0.5px;
+      color: #ffe8b6;
+    }
+    .subtitle {
+      font-size: 12px;
+      color: #d6b687;
+    }
+    .main-grid {
+      display: grid;
+      grid-template-columns: 2fr 1fr;
+      gap: 12px;
+      align-items: stretch;
+    }
+    @media (max-width: 720px) {
+      .main-grid { grid-template-columns: 1fr; }
+    }
+    .wood-frame {
+      background: #f6e2b8;
+      border: 3px solid #4a2511;
+      border-radius: 4px;
+      box-shadow:
+        inset 0 0 0 3px #c67c3b,
+        inset 0 0 0 5px #8e4b1e,
+        inset 0 0 0 7px #e8be78,
+        0 4px 0 rgba(0, 0, 0, 0.35);
+      color: #4a2511;
+      padding: 10px;
+    }
+    .scene-box {
+      position: relative;
+      border: 2px solid #4a2511;
+      border-radius: 2px;
+      overflow: hidden;
+      background: #7ec4e8;
+    }
+    .pixel-canvas {
+      image-rendering: -moz-crisp-edges;
+      image-rendering: -webkit-crisp-edges;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+      display: block;
+    }
+    #sceneCanvas {
+      width: 100%;
+      height: auto;
+      cursor: pointer;
+    }
+    .speech-bubble {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      max-width: 70%;
+      background: #fff9e8;
+      border: 2px solid #4a2511;
+      box-shadow: 2px 2px 0 rgba(58, 30, 14, 0.25);
+      border-radius: 2px;
+      padding: 5px 10px;
+      font-size: 12px;
+      font-weight: 700;
+      color: #4a2511;
+      pointer-events: none;
+    }
+    .clock-tag {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      background: rgba(74, 37, 17, 0.82);
+      color: #fff4d6;
+      padding: 3px 8px;
+      border-radius: 2px;
+      font-size: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-weight: 700;
+      pointer-events: none;
+    }
+    .status-panel {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px;
+    }
+    .profile {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding-bottom: 10px;
+      border-bottom: 2px solid #d4a664;
+    }
+    .portrait-box {
+      width: 52px;
+      height: 52px;
+      flex-shrink: 0;
+      border: 2px solid #4a2511;
+      background: #e9cb92;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .profile-meta { flex: 1; min-width: 0; }
+    .profile-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .pet-name { font-size: 15px; font-weight: 800; }
+    .lv-badge {
+      background: #6fa34b;
+      color: #fffdf5;
+      border: 1px solid #3a5c22;
+      border-radius: 2px;
+      padding: 1px 6px;
+      font-size: 11px;
+      font-weight: 800;
+    }
+    .profile-sub {
+      margin-top: 4px;
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 700;
+      color: #7c4319;
+    }
+    .gold-text {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: #a65a12;
+    }
+    .bars { display: flex; flex-direction: column; gap: 8px; }
+    .bar-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .bar-label { width: 32px; color: #5c3016; }
+    .bar-track {
+      flex: 1;
+      height: 12px;
+      background: #633418;
+      border: 2px solid #3d1d0c;
+      overflow: hidden;
+    }
+    .bar-fill { height: 100%; transition: width 0.25s ease; }
+    .bar-val {
+      width: 26px;
+      text-align: right;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: #5c3016;
+    }
+    .panel-footer {
+      padding-top: 8px;
+      border-top: 1px solid #d4a664;
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      color: #7c4319;
+    }
+    .controls-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .btn-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .wood-btn {
+      background: #f3d69b;
+      border: 2px solid #4a2511;
+      border-radius: 2px;
+      box-shadow: inset 0 2px 0 #fff1cf, inset 0 -2px 0 #c98d48, 0 2px 0 rgba(0,0,0,0.3);
+      color: #4a2511;
+      padding: 5px 10px;
+      font-size: 12px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .wood-btn:hover { background: #fae4b5; }
+    .wood-btn.active {
+      background: #e5a955;
+      box-shadow: inset 0 2px 0 #b87128, inset 0 -1px 0 #f7d594;
+      transform: translateY(1px);
+    }
+    select.wood-select {
+      background: #f3d69b;
+      border: 2px solid #4a2511;
+      border-radius: 2px;
+      color: #4a2511;
+      padding: 4px 8px;
+      font-size: 12px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="header">
+      <div>
+        <div class="title">Critter — 16-bit 田园像素桌宠概念预览</div>
+        <div class="subtitle">纯离线交互原型 · 切换领养宠物、体验 6 种生活动画、直接点击小家伙可摸头</div>
+      </div>
+      <label class="subtitle">
+        切换宠物：
+        <select id="petSelect" class="wood-select">
+          <option value="duck">#1 柯尔鸭（小圆鸭）</option>
+          <option value="capy">#2 卡皮巴拉（小水豚）</option>
+          <option value="penguin" selected>#3 蓝灰毛绒企鹅宝宝</option>
+          <option value="seal">#4 团子小海豹</option>
+          <option value="cat">#5 乡村小橘猫</option>
+          <option value="chick">#6 农场小肥鸡</option>
+        </select>
+      </label>
+    </div>
+
+    <div class="main-grid">
+      <div class="wood-frame">
+        <div class="scene-box">
+          <canvas id="sceneCanvas" width="288" height="176" class="pixel-canvas" title="点击小家伙可以摸头互动"></canvas>
+          <div id="speechBubble" class="speech-bubble">主人好呀！点下面的木牌试试陪我玩吧～</div>
+          <div id="clockTag" class="clock-tag">晴 · 11:40</div>
+        </div>
+      </div>
+
+      <div class="wood-frame status-panel">
+        <div class="profile">
+          <div class="portrait-box">
+            <canvas id="portraitCanvas" width="24" height="24" class="pixel-canvas" style="width:44px;height:44px;"></canvas>
+          </div>
+          <div class="profile-meta">
+            <div class="profile-top">
+              <span id="petName" class="pet-name">毛绒企鹅宝宝</span>
+              <span class="lv-badge">Lv.8</span>
+            </div>
+            <div class="profile-sub">
+              <span id="stateLabel">悠闲发呆</span>
+              <span id="goldDisplay" class="gold-text">1,280 G</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="bars">
+          <div class="bar-row">
+            <span class="bar-label">饱食</span>
+            <div class="bar-track"><div id="barHunger" class="bar-fill" style="width:78%;background:#e88a34;"></div></div>
+            <span id="valHunger" class="bar-val">78</span>
+          </div>
+          <div class="bar-row">
+            <span class="bar-label">清洁</span>
+            <div class="bar-track"><div id="barClean" class="bar-fill" style="width:82%;background:#4da8da;"></div></div>
+            <span id="valClean" class="bar-val">82</span>
+          </div>
+          <div class="bar-row">
+            <span class="bar-label">心情</span>
+            <div class="bar-track"><div id="barMood" class="bar-fill" style="width:86%;background:#e35b66;"></div></div>
+            <span id="valMood" class="bar-val">86</span>
+          </div>
+          <div class="bar-row">
+            <span class="bar-label">体力</span>
+            <div class="bar-track"><div id="barEnergy" class="bar-fill" style="width:74%;background:#68b347;"></div></div>
+            <span id="valEnergy" class="bar-val">74</span>
+          </div>
+        </div>
+
+        <div class="panel-footer">
+          <span>Critter Concept</span>
+          <strong style="color:#537d32;">点画面中小家伙可摸头</strong>
+        </div>
+      </div>
+    </div>
+
+    <div class="controls-row">
+      <div class="btn-group">
+        <button data-mode="idle" class="wood-btn active">🌿 待机</button>
+        <button data-mode="feed" class="wood-btn">🍓 喂草莓派</button>
+        <button data-mode="bath" class="wood-btn">🛁 木桶泡澡</button>
+        <button data-mode="work" class="wood-btn">👒 草帽打工</button>
+        <button data-mode="study" class="wood-btn">🕯️ 烛光学习</button>
+        <button data-mode="sleep" class="wood-btn">🏮 油灯睡觉</button>
+      </div>
+      <span class="subtitle">开源项目预览 · wxiach/critter</span>
+    </div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('sceneCanvas');
+    const ctx = canvas.getContext('2d');
+    const portraitCanvas = document.getElementById('portraitCanvas');
+    const pctx = portraitCanvas.getContext('2d');
+    const W = canvas.width, H = canvas.height, TASKBAR_Y = 158;
+
+    const PAL = {
+      'o':'#3b2116','w':'#ffffff','c':'#fff6e2','s':'#ead2ab','p':'#f28791','y':'#f5b23b','k':'#cf8224',
+      'g':'#56a342','h':'#96d95b','r':'#df4b4b','d':'#4c617d','b':'#6d88ab','l':'#94b2d2',
+      'n':'#9c6644','m':'#bc8358','e':'#6e432a','a':'#ff9a2e','f':'#ffd066',
+      'q':'#f7f9fc','z':'#d5dfe9','i':'#aebdce','t':'#e88b3a','u':'#f7b261','v':'#b85a1c',
+      'j':'#ffe066','x':'#fff1a8','1':'#f4cf82','2':'#cf9834','3':'#ffea96'
+    };
+
+    const PETS = {
+      duck: {
+        name: '柯尔鸭',
+        hatY: -5,
+        base: [
+          '....................','......oooooo........','....oowwwwwwwo......','...owwwwwwwwwwo.....',
+          '..owwwwwwcwwwwwo....','..owwocwwwwwcowwo...','..owwwwyyyyywwwwo...','..owwpwkkkkkwwpwo...',
+          '...owwwyyyyywwwo....','..oowwwwwwwwwwwoo...','.owwwwwcwwwcwwwwwo..','.owwwccwwwwwccwwwo..',
+          '.owwccwwwwwwwccwwo..','..owwsswwwwwsswwo...','...oosssssssssoo....','....ooyyoooyyoo.....',
+          '....ooyyo.ooyyo.....','.....ooo...ooo......',
+        ],
+        happy: { 5: '..owwoowwwwwoowwo...' },
+      },
+      capy: {
+        name: '卡皮巴拉',
+        hatY: -2,
+        base: [
+          '........oo..........','.......ogao.........','......oafaao........','......oaaaao........',
+          '....oo.oooo.oo......','...oeoooommooeo.....','..onmmnnnnnnmmno....','..onnnnnnnnnnnno....',
+          '.oonoooonnnnooonoo..','.onnnppneeeenppnno..','.onnnnneeeeennnnno..','.onmmmmneeeenmmmno..',
+          '.onnnnnnnnnnnnnnno..','.oonnmmmmmmmmmnnoo..','..oonnnnnnnnnnnoo...','...ooeeeeooeeeeoo...',
+          '....ooeeo..ooeeo....','.....ooo....ooo.....',
+        ],
+        happy: {},
+      },
+      penguin: {
+        name: '毛绒企鹅宝宝',
+        hatY: -4,
+        base: [
+          '........g.h.........','.........g..........','......oooooo........','....oobbbllboo......',
+          '...obbbllllbbbo.....','..obbbccccccbbbo....','..obbocccccocbbo....','.oobbcwccccwcbboo...',
+          '.obbcpccyycpccbbo...','.obbbccckkccbbbbo...','oobdbccccccccbdboo..','obddbccccccccbddbo..',
+          'obddbccccccccbddbo..','.oobdbccccccbdboo...','..oobdssccssdboo....','...ooddddddddoo.....',
+          '....ooyyoooyyoo.....','.....ooo...ooo......',
+        ],
+        happy: { 6: '..obbccccccccbbo....', 7: '.oobbooccccoobboo...' },
+      },
+      seal: {
+        name: '团子小海豹',
+        hatY: -4,
+        base: [
+          '....................','....................','......oooooo........','....ooqqqqqqoo......',
+          '...oqqqqwwqqqqo.....','..oqqqqqqqqqqqqo....','..oqqoqwwqqwoqqo....','.ooqqoqqqqqqoqqoo...',
+          '.oqqpqqqooqqqpqqo...','.oqqqqqoqqoqqqqqo...','ooqqqqqqqqqqqqqqoo..','oziqqqqqqqqqqqqizo..',
+          'oziqqqzzqqzzqqqizo..','.ooqqqzzzzzzqqqoo...','..oozzzzzzzzzzoo....','...ooiiiiiiiiioo....',
+          '....ooooooooooo.....','....................',
+        ],
+        happy: { 6: '..oqqqqqqqqqqqqo....', 7: '.ooqqooqqqqooqqoo...' },
+      },
+      cat: {
+        name: '乡村小橘猫',
+        hatY: -4,
+        base: [
+          '....................','...ooo......ooo.....','..otvtoooooovtto....','..otpttvvvttptto....',
+          '..otttuvtvutttto....','..otttttttttttto....','..ottocttttcotto....','..ottpctppctptto....',
+          '..otttccccccctto....','...oottttttttoo..oo.','..ootttccccttttooto.','..otttccccccctttoto.',
+          '..otvttcccccttvtoto.','..ootttcccccttttoo..','...ootttttttttoo....','....ooccoooccoo.....',
+          '....oocco.oocco.....','.....ooo...ooo......',
+        ],
+        happy: { 6: '..ottoottttootto....' },
+      },
+      chick: {
+        name: '农场小肥鸡',
+        hatY: -4,
+        base: [
+          '........rr..........','.......orrr.........','......oooooo........','....oojjxxjjoo......',
+          '...ojjjxxxxjjjo.....','..ojjjjjjjjjjjjo....','..ojjocjjjjcojjo....','.oojjjjjyyjjjjjoo...',
+          '.ojjpjjjkkjjjpjjo...','oojjjjjjjjjjjjjjoo..','oykjjjjxxxxjjjjkyo..','oykjjjjxxxxjjjjkyo..',
+          '.oojjjjjjjjjjjjoo...','..oojjyyyyyyjjoo....','...ooyyyyyyyyoo.....','....ooyyoooyyoo.....',
+          '....ooyyo.ooyyo.....','.....ooo...ooo......',
+        ],
+        happy: { 6: '..ojjoojjjjoojjo....' },
+      },
+    };
+
+    const STRAW_HAT = [
+      '......oooooo........','.....o113311o.......','....o11111111o......','....oggggggggo......',
+      '..oo1111111111oo....','.o11121111112111o...','..oooooooooooooo....',
+    ];
+    const TOWEL = ['..oooooo..','.owwwwwwo.','.osssssso.','..oooooo..'];
+
+    function drawSprite(tCtx, grid, x, y, scale = 2, flipX = false) {
+      const w = grid[0].length;
+      for (let r = 0; r < grid.length; r++) {
+        for (let c = 0; c < w; c++) {
+          const ch = grid[r][c];
+          if (ch === '.' || !PAL[ch]) continue;
+          tCtx.fillStyle = PAL[ch];
+          const px = flipX ? x + (w - 1 - c) * scale : x + c * scale;
+          tCtx.fillRect(Math.round(px), Math.round(y + r * scale), scale, scale);
+        }
+      }
+    }
+
+    function getPetGrid(key, happy) {
+      const pet = PETS[key];
+      if (!happy) return pet.base;
+      return pet.base.map((row, idx) => (pet.happy[idx] ? pet.happy[idx] : row));
+    }
+
+    const state = {
+      petKey: 'penguin',
+      mode: 'idle',
+      petX: 140,
+      petDir: 1,
+      hunger: 78, clean: 82, mood: 86, energy: 74, gold: 1280,
+      tick: 0, happyTimer: 0, workProgress: 0, particles: [],
+    };
+
+    const MODE_INFO = {
+      idle:  { label: '悠闲发呆', clock: '晴 · 11:40', speech: '主人好呀！今天也在任务栏上陪你一起努力～' },
+      feed:  { label: '享用草莓派', clock: '午茶 · 12:15', speech: '啊呜啊呜～草莓派配热牛奶太香啦！' },
+      bath:  { label: '木桶泡泡澡', clock: '晴 · 15:20', speech: '暖呼呼的小木桶澡～泡泡飘起来啦！' },
+      work:  { label: '农场浇水打工', clock: '晴 · 16:05', speech: '戴上草帽认真干活！进度满格就有 +25 G 奖励！' },
+      study: { label: '烛光看书学习', clock: '傍晚 · 18:30', speech: '点上小蜡烛翻书学习，争取早日拿小镇文凭！' },
+      sleep: { label: '油灯下熟睡', clock: '星空 · 22:45', speech: 'Zzz… 盖好小花被，梦里全是蜂蜜吐司…' },
+    };
+
+    function clamp(v) { return Math.max(5, Math.min(100, Math.round(v))); }
+
+    function renderPortrait(happy = false) {
+      pctx.fillStyle = '#f3dcab';
+      pctx.fillRect(0, 0, 24, 24);
+      drawSprite(pctx, getPetGrid(state.petKey, happy), 2, 3, 1, false);
+    }
+
+    function updateUI() {
+      document.getElementById('petName').textContent = PETS[state.petKey].name;
+      document.getElementById('barHunger').style.width = state.hunger + '%';
+      document.getElementById('valHunger').textContent = state.hunger;
+      document.getElementById('barClean').style.width = state.clean + '%';
+      document.getElementById('valClean').textContent = state.clean;
+      document.getElementById('barMood').style.width = state.mood + '%';
+      document.getElementById('valMood').textContent = state.mood;
+      document.getElementById('barEnergy').style.width = state.energy + '%';
+      document.getElementById('valEnergy').textContent = state.energy;
+      document.getElementById('goldDisplay').textContent = state.gold.toLocaleString() + ' G';
+      document.getElementById('stateLabel').textContent = MODE_INFO[state.mode].label;
+      document.getElementById('clockTag').textContent = MODE_INFO[state.mode].clock;
+    }
+
+    function spawnParticle(type, x, y) {
+      state.particles.push({
+        type, x: x + (Math.random() * 20 - 10), y: y + (Math.random() * 6 - 3),
+        vx: (Math.random() - 0.5) * 0.35, vy: -0.35 - Math.random() * 0.3, life: 60,
+      });
+    }
+
+    document.getElementById('petSelect').addEventListener('change', (e) => {
+      state.petKey = e.target.value;
+      document.getElementById('speechBubble').textContent = '你好主人！我是新领养的' + PETS[state.petKey].name + '～';
+      renderPortrait(false);
+      updateUI();
+    });
+
+    document.querySelectorAll('button[data-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = btn.getAttribute('data-mode');
+        state.mode = mode;
+        document.querySelectorAll('button[data-mode]').forEach((b) => b.classList.toggle('active', b === btn));
+        document.getElementById('speechBubble').textContent = MODE_INFO[mode].speech;
+        if (mode === 'feed') { state.hunger = clamp(state.hunger + 14); state.mood = clamp(state.mood + 6); state.gold = Math.max(0, state.gold - 15); }
+        if (mode === 'bath') { state.clean = clamp(state.clean + 16); state.mood = clamp(state.mood + 5); }
+        if (mode === 'work') { state.energy = clamp(state.energy - 8); state.hunger = clamp(state.hunger - 5); state.workProgress = 12; }
+        if (mode === 'study') { state.energy = clamp(state.energy - 4); state.mood = clamp(state.mood + 4); }
+        if (mode === 'sleep') { state.energy = clamp(state.energy + 18); }
+        renderPortrait(mode === 'feed' || mode === 'bath');
+        updateUI();
+      });
+    });
+
+    canvas.addEventListener('click', (e) => {
+      const rect = canvas.getBoundingClientRect();
+      const cx = ((e.clientX - rect.left) / rect.width) * W;
+      const cy = ((e.clientY - rect.top) / rect.height) * H;
+      if (cx >= state.petX - 16 && cx <= state.petX + 56 && cy >= TASKBAR_Y - 56 && cy <= TASKBAR_Y + 4) {
+        state.happyTimer = 55;
+        state.mood = clamp(state.mood + 5);
+        renderPortrait(true);
+        updateUI();
+        document.getElementById('speechBubble').textContent = '嘿嘿～被主人摸摸头最开心啦！(≧▽≦)';
+        for (let i = 0; i < 5; i++) spawnParticle('heart', state.petX + 20, TASKBAR_Y - 40);
+      }
+    });
+
+    function drawBg(t) {
+      const isNight = state.mode === 'sleep', isEvening = state.mode === 'study';
+      if (isNight) {
+        ctx.fillStyle = '#1f2847'; ctx.fillRect(0, 0, W, 62);
+        ctx.fillStyle = '#2b385e'; ctx.fillRect(0, 62, W, 42);
+        ctx.fillStyle = '#3b4a73'; ctx.fillRect(0, 104, W, 54);
+        [[24,18],[62,30],[98,14],[145,26],[188,16],[228,34],[264,20]].forEach(([sx,sy], i) => {
+          ctx.fillStyle = Math.floor((t / 18 + i) % 3) ? '#fff5b8' : '#8aa2d6';
+          ctx.fillRect(sx, sy, 2, 2);
+        });
+        ctx.fillStyle = '#ffe999'; ctx.fillRect(236, 18, 12, 12);
+        ctx.fillStyle = '#1f2847'; ctx.fillRect(241, 16, 10, 10);
+      } else if (isEvening) {
+        ctx.fillStyle = '#d98862'; ctx.fillRect(0, 0, W, 44);
+        ctx.fillStyle = '#eba771'; ctx.fillRect(0, 44, W, 42);
+        ctx.fillStyle = '#f7ca88'; ctx.fillRect(0, 86, W, 72);
+      } else {
+        ctx.fillStyle = '#6dbbe6'; ctx.fillRect(0, 0, W, 44);
+        ctx.fillStyle = '#8fd0f2'; ctx.fillRect(0, 44, W, 40);
+        ctx.fillStyle = '#bce6fa'; ctx.fillRect(0, 84, W, 74);
+      }
+      const c1 = ((t * 0.14) % (W + 50)) - 30;
+      ctx.fillStyle = isNight ? '#465885' : isEvening ? '#ffe2b8' : '#fffdf5';
+      ctx.fillRect(Math.round(c1), 24, 34, 8);
+      ctx.fillRect(Math.round(c1) + 5, 20, 24, 5);
+
+      ctx.fillStyle = isNight ? '#284540' : isEvening ? '#6d8a4e' : '#74b559';
+      ctx.fillRect(0, 106, W, 52); ctx.fillRect(16, 98, 96, 12); ctx.fillRect(168, 96, 110, 14);
+
+      const fx = 212, fy = 78;
+      ctx.fillStyle = isNight ? '#6e342d' : '#c74f3b'; ctx.fillRect(fx - 2, fy + 4, 28, 6); ctx.fillRect(fx + 2, fy, 20, 5);
+      ctx.fillStyle = isNight ? '#826b54' : '#f0d8a8'; ctx.fillRect(fx + 2, fy + 10, 20, 12);
+      ctx.fillStyle = isNight || isEvening ? '#ffd86b' : '#6594b5'; ctx.fillRect(fx + 6, fy + 13, 5, 5);
+      ctx.fillStyle = '#754122'; ctx.fillRect(fx + 14, fy + 14, 5, 8);
+
+      ctx.fillStyle = isNight ? '#2d573d' : isEvening ? '#699944' : '#80c44e'; ctx.fillRect(0, 124, W, 34);
+      ctx.fillStyle = isNight ? '#4f3525' : '#9c6234'; ctx.fillRect(0, 126, W, 2); ctx.fillRect(0, 132, W, 2);
+      for (let px = 8; px < W; px += 20) ctx.fillRect(px, 122, 4, 14);
+
+      // Taskbar
+      ctx.fillStyle = '#4a2511'; ctx.fillRect(0, TASKBAR_Y, W, H - TASKBAR_Y);
+      ctx.fillStyle = '#8e4b1e'; ctx.fillRect(0, TASKBAR_Y + 2, W, H - TASKBAR_Y - 2);
+      ctx.fillStyle = '#b56c32'; ctx.fillRect(0, TASKBAR_Y + 2, W, 2);
+      ctx.fillStyle = '#56a342'; ctx.fillRect(6, TASKBAR_Y + 5, 22, 9);
+      ctx.fillStyle = '#6e3714'; ctx.fillRect(34, TASKBAR_Y + 5, 36, 9); ctx.fillRect(74, TASKBAR_Y + 5, 36, 9);
+    }
+
+    function drawPet(t) {
+      const px = Math.round(state.petX), bob = Math.round(Math.sin(t * 0.12) * 1.2);
+      const pet = PETS[state.petKey];
+      ctx.fillStyle = 'rgba(42,20,10,0.35)'; ctx.fillRect(px + 6, TASKBAR_Y - 3, 28, 4);
+
+      if (state.mode === 'idle') {
+        if (Math.floor(t / 120) % 2 === 0) {
+          state.petX += state.petDir * 0.22;
+          if (state.petX > 215) state.petDir = -1;
+          if (state.petX < 85) state.petDir = 1;
+        }
+        const hop = state.happyTimer > 0 ? Math.abs(Math.round(Math.sin(t * 0.35) * 4)) : Math.abs(bob);
+        drawSprite(ctx, getPetGrid(state.petKey, state.happyTimer > 0), px, TASKBAR_Y - 36 - hop, 2, state.petDir < 0);
+      } else if (state.mode === 'feed') {
+        ctx.fillStyle = '#4a2511'; ctx.fillRect(px - 26, TASKBAR_Y - 8, 72, 8);
+        ctx.fillStyle = '#d96b52'; ctx.fillRect(px - 24, TASKBAR_Y - 6, 68, 4);
+        drawSprite(ctx, getPetGrid(state.petKey, true), px, TASKBAR_Y - 36 + Math.round(Math.sin(t * 0.35) * 1.5), 2, true);
+        ctx.fillStyle = '#8e4b1e'; ctx.fillRect(px - 20, TASKBAR_Y - 12, 18, 4);
+        ctx.fillStyle = '#f4cf82'; ctx.fillRect(px - 18, TASKBAR_Y - 18, 14, 6);
+        ctx.fillStyle = '#fff6e2'; ctx.fillRect(px - 17, TASKBAR_Y - 20, 12, 3);
+        ctx.fillStyle = '#df4b4b'; ctx.fillRect(px - 14, TASKBAR_Y - 23, 6, 4);
+        if (t % 36 === 0) spawnParticle('heart', px + 20, TASKBAR_Y - 40);
+      } else if (state.mode === 'bath') {
+        const bBob = Math.round(Math.sin(t * 0.14) * 1);
+        ctx.fillStyle = '#4a2511'; ctx.fillRect(px - 8, TASKBAR_Y - 26, 56, 26);
+        ctx.fillStyle = '#753c1b'; ctx.fillRect(px - 6, TASKBAR_Y - 24, 52, 8);
+        ctx.fillStyle = '#8adcf5'; ctx.fillRect(px - 4, TASKBAR_Y - 22, 48, 6);
+        drawSprite(ctx, getPetGrid(state.petKey, true), px, TASKBAR_Y - 40 + bBob, 2, false);
+        if (state.petKey !== 'capy') drawSprite(ctx, TOWEL, px + 10, TASKBAR_Y - 42 + bBob, 2, false);
+        ctx.fillStyle = '#9c5627'; ctx.fillRect(px - 6, TASKBAR_Y - 18, 52, 16);
+        ctx.fillStyle = '#b86d35'; for (let bx = 0; bx < 52; bx += 8) ctx.fillRect(px - 5 + bx, TASKBAR_Y - 18, 5, 16);
+        ctx.fillStyle = '#5a6370'; ctx.fillRect(px - 6, TASKBAR_Y - 15, 52, 3); ctx.fillRect(px - 6, TASKBAR_Y - 6, 52, 3);
+        ctx.fillStyle = '#ffffff'; for (let fx = -4; fx < 44; fx += 7) ctx.fillRect(px + fx, TASKBAR_Y - 21 + ((fx + Math.floor(t / 12)) % 2), 6, 4);
+        if (t % 16 === 0) spawnParticle('bubble', px + 20, TASKBAR_Y - 30);
+      } else if (state.mode === 'work') {
+        const sway = Math.abs(Math.round(Math.sin(t * 0.25) * 1.5));
+        drawSprite(ctx, getPetGrid(state.petKey, false), px, TASKBAR_Y - 36 - sway, 2, false);
+        drawSprite(ctx, STRAW_HAT, px, TASKBAR_Y - 36 + pet.hatY - sway, 2, false);
+        state.workProgress += 0.45;
+        if (state.workProgress >= 100) {
+          state.workProgress = 0; state.gold += 25; state.mood = clamp(state.mood + 2); updateUI();
+          for (let i = 0; i < 4; i++) spawnParticle('coin', px + 20, TASKBAR_Y - 44);
+        }
+        ctx.fillStyle = '#4a2511'; ctx.fillRect(px - 2, TASKBAR_Y - 52, 44, 7);
+        ctx.fillStyle = '#f6e2b8'; ctx.fillRect(px - 1, TASKBAR_Y - 51, 42, 5);
+        ctx.fillStyle = '#68b347'; ctx.fillRect(px, TASKBAR_Y - 50, Math.round((40 * state.workProgress) / 100), 3);
+      } else if (state.mode === 'study') {
+        drawSprite(ctx, getPetGrid(state.petKey, false), px + 8, TASKBAR_Y - 36 + (bob > 0 ? 1 : 0), 2, true);
+        ctx.fillStyle = '#4a2511'; ctx.fillRect(px - 28, TASKBAR_Y - 18, 42, 18);
+        ctx.fillStyle = '#b56c32'; ctx.fillRect(px - 26, TASKBAR_Y - 16, 38, 5);
+        ctx.fillStyle = '#fff7e0'; ctx.fillRect(px - 12, TASKBAR_Y - 22, 16, 5);
+        const flicker = Math.floor(t / 8) % 2;
+        ctx.fillStyle = 'rgba(255,214,102,0.28)'; ctx.fillRect(px - 28 - flicker, TASKBAR_Y - 38 - flicker, 16 + flicker * 2, 16 + flicker * 2);
+        ctx.fillStyle = '#fff9e6'; ctx.fillRect(px - 21, TASKBAR_Y - 27, 3, 6);
+        ctx.fillStyle = '#ff9838'; ctx.fillRect(px - 21, TASKBAR_Y - 31 - flicker, 3, 4);
+      } else if (state.mode === 'sleep') {
+        ctx.fillStyle = 'rgba(255,205,92,0.22)'; ctx.fillRect(px - 36, TASKBAR_Y - 40, 34, 34);
+        ctx.fillStyle = '#4a2511'; ctx.fillRect(px - 23, TASKBAR_Y - 24, 10, 14);
+        ctx.fillStyle = '#ffe57f'; ctx.fillRect(px - 21, TASKBAR_Y - 21, 6, 8);
+        const breath = Math.floor(t / 28) % 2;
+        drawSprite(ctx, getPetGrid(state.petKey, true), px, TASKBAR_Y - 34 + breath, 2, false);
+        ctx.fillStyle = '#4a2511'; ctx.fillRect(px - 4, TASKBAR_Y - 18 + breath, 48, 18 - breath);
+        const qc = ['#d96b52','#f2c15a','#6ba378','#e89566'];
+        for (let r = 0; r < 2; r++) for (let c = 0; c < 5; c++) {
+          ctx.fillStyle = qc[(r + c) % 4]; ctx.fillRect(px - 2 + c * 9, TASKBAR_Y - 16 + r * 7 + breath, 8, 6);
+        }
+        if (t % 38 === 0) spawnParticle('zzz', px + 30, TASKBAR_Y - 38);
+      }
+    }
+
+    function drawParticles() {
+      for (let i = state.particles.length - 1; i >= 0; i--) {
+        const p = state.particles[i];
+        p.x += p.vx; p.y += p.vy; p.life--;
+        if (p.life <= 0) { state.particles.splice(i, 1); continue; }
+        const x = Math.round(p.x), y = Math.round(p.y);
+        if (p.type === 'heart') {
+          ctx.fillStyle = '#df4b5c'; ctx.fillRect(x, y, 2, 2); ctx.fillRect(x + 3, y, 2, 2); ctx.fillRect(x, y + 1, 5, 2); ctx.fillRect(x + 1, y + 3, 3, 1);
+        } else if (p.type === 'bubble') {
+          ctx.fillStyle = '#ffffff'; ctx.fillRect(x, y, 4, 4); ctx.fillStyle = '#b8f0ff'; ctx.fillRect(x + 1, y + 1, 2, 2);
+        } else if (p.type === 'coin') {
+          ctx.fillStyle = '#4a2511'; ctx.fillRect(x, y, 5, 5); ctx.fillStyle = '#ffd54f'; ctx.fillRect(x + 1, y + 1, 3, 3);
+        } else if (p.type === 'zzz') {
+          ctx.fillStyle = '#fff5b8'; ctx.fillRect(x, y, 4, 1); ctx.fillRect(x + 1, y + 2, 2, 1); ctx.fillRect(x, y + 3, 4, 1);
+        }
+      }
+    }
+
+    function loop() {
+      state.tick++;
+      if (state.happyTimer > 0 && --state.happyTimer === 0 && state.mode === 'idle') renderPortrait(false);
+      ctx.clearRect(0, 0, W, H);
+      drawBg(state.tick);
+      drawPet(state.tick);
+      drawParticles();
+      requestAnimationFrame(loop);
+    }
+
+    renderPortrait(false);
+    updateUI();
+    loop();
+  </script>
+</body>
+</html>
