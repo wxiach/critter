@@ -1,0 +1,526 @@
+:root {
+  --oak-deep: #3b2116;
+  --oak-mid: #6b4226;
+  --oak-warm: #8d5b34;
+  --oak-light: #c89660;
+  --parchment: #fdf4e3;
+  --parchment-mid: #f5e4c3;
+  --parchment-shadow: #e2c99b;
+  --cream: #fff8eb;
+  --sage: #6d9863;
+  --sage-dark: #486b41;
+  --berry: #d45d5d;
+  --gold: #eab308;
+  --sky-top: #7bb8e8;
+  --sky-bottom: #d8eef8;
+  --font-pixel: 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', system-ui, -apple-system, sans-serif;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  font-family: var(--font-pixel);
+  -webkit-font-smoothing: antialiased;
+}
+
+canvas {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+/* ==========================================================================
+   Transparent Desktop Pet Window (?window=pet)
+   ========================================================================== */
+html.window-pet,
+html.window-pet body,
+html.window-pet #root {
+  background: transparent !important;
+  background-color: transparent !important;
+  overflow: hidden !important;
+  user-select: none;
+}
+
+/* ==========================================================================
+   Independent Walkable Homestead Window (?window=homestead)
+   ========================================================================== */
+html.window-homestead,
+html.window-homestead body,
+html.window-homestead #root {
+  background: #231710;
+  color: var(--oak-deep);
+  overflow: hidden;
+}
+
+/* ==========================================================================
+   Cozy Browser Launcher (Default /)
+   ========================================================================== */
+html.window-launcher,
+html.window-launcher body,
+html.window-launcher #root {
+  background: #281b14;
+  color: var(--parchment);
+  overflow: hidden;
+}
+
+.launcher-shell {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.launcher-topbar {
+  height: 48px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 14px;
+  background: linear-gradient(180deg, #5a3722 0%, #422616 100%);
+  border-bottom: 2px solid #26140b;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  z-index: 30;
+}
+
+.launcher-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.launcher-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  background: var(--parchment);
+  border: 2px solid var(--oak-deep);
+  color: var(--oak-deep);
+  font-size: 16px;
+  box-shadow: inset 0 -2px 0 var(--parchment-shadow);
+  flex-shrink: 0;
+}
+
+.launcher-title {
+  font-weight: 700;
+  font-size: 14px;
+  color: var(--cream);
+  letter-spacing: 0.4px;
+  white-space: nowrap;
+}
+
+.launcher-subtitle {
+  font-size: 11px;
+  color: #e8cda8;
+  opacity: 0.9;
+  white-space: nowrap;
+}
+
+.launcher-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(24, 13, 8, 0.45);
+  padding: 4px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 238, 208, 0.14);
+}
+
+.launcher-tab {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #ebd5b5;
+  padding: 5px 12px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease, transform 80ms ease;
+  white-space: nowrap;
+}
+
+.launcher-tab:hover {
+  background: rgba(255, 244, 224, 0.12);
+  color: #fff8eb;
+}
+
+.launcher-tab.active {
+  background: var(--parchment);
+  color: var(--oak-deep);
+  border-color: var(--oak-deep);
+  box-shadow: inset 0 -2px 0 var(--parchment-shadow);
+}
+
+.launcher-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.launcher-chip-btn {
+  appearance: none;
+  border: 1px solid rgba(255, 236, 204, 0.25);
+  background: rgba(255, 246, 229, 0.09);
+  color: #f4dfc0;
+  padding: 4px 9px;
+  border-radius: 6px;
+  font-size: 11px;
+  cursor: pointer;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.launcher-chip-btn:hover {
+  background: rgba(255, 246, 229, 0.18);
+  color: #ffffff;
+}
+
+.launcher-stage {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  display: flex;
+  overflow: hidden;
+}
+
+/* ==========================================================================
+   Mock Windows Desktop Backdrop (proves true transparent cutout pet!)
+   ========================================================================== */
+.mock-desktop {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  transition: background 240ms ease;
+}
+
+.mock-desktop.wp-meadow {
+  background:
+    radial-gradient(circle at 78% 22%, rgba(255, 244, 200, 0.65) 0%, rgba(255, 244, 200, 0) 28%),
+    radial-gradient(ellipse at 50% 108%, #63a45b 0%, #4b8648 36%, transparent 37%),
+    radial-gradient(ellipse at 18% 104%, #77b56a 0%, #5c9952 34%, transparent 35%),
+    radial-gradient(ellipse at 86% 105%, #53904c 0%, #3d753b 32%, transparent 33%),
+    linear-gradient(180deg, #569cd6 0%, #8bc6ec 54%, #d6eef8 100%);
+}
+
+.mock-desktop.wp-warm {
+  background:
+    radial-gradient(circle at 22% 24%, rgba(255, 214, 153, 0.35) 0%, transparent 45%),
+    radial-gradient(circle at 80% 75%, rgba(235, 134, 108, 0.28) 0%, transparent 50%),
+    linear-gradient(135deg, #3a2b4f 0%, #6d466b 46%, #c87d65 100%);
+}
+
+.mock-desktop.wp-night {
+  background:
+    radial-gradient(circle at 75% 24%, rgba(236, 244, 255, 0.22) 0%, transparent 22%),
+    radial-gradient(circle at 20% 80%, rgba(74, 132, 184, 0.24) 0%, transparent 45%),
+    linear-gradient(180deg, #0f172a 0%, #1e293b 58%, #293548 100%);
+}
+
+.mock-desktop.wp-checker {
+  background-color: #d8d8d8;
+  background-image:
+    linear-gradient(45deg, #b8b8b8 25%, transparent 25%),
+    linear-gradient(-45deg, #b8b8b8 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #b8b8b8 75%),
+    linear-gradient(-45deg, transparent 75%, #b8b8b8 75%);
+  background-size: 24px 24px;
+  background-position: 0 0, 0 12px, 12px -12px, -12px 0;
+}
+
+.mock-desktop-icons {
+  position: absolute;
+  top: 18px;
+  left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.mock-icon {
+  width: 68px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  color: #ffffff;
+  font-size: 11px;
+  text-align: center;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.72);
+}
+
+.mock-icon-glyph {
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.22);
+  border: 1px solid rgba(255, 255, 255, 0.36);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+}
+
+.mock-wallpaper-bar {
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 10px;
+  background: rgba(24, 17, 13, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(8px);
+  z-index: 10;
+}
+
+.mock-wp-btn {
+  appearance: none;
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.1);
+  color: #f6ead8;
+  font-size: 11px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.mock-wp-btn:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.mock-wp-btn.active {
+  background: var(--parchment);
+  color: var(--oak-deep);
+  border-color: var(--oak-deep);
+  font-weight: 600;
+}
+
+.mock-desktop-note {
+  position: absolute;
+  left: 112px;
+  top: 20px;
+  max-width: 340px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(253, 244, 227, 0.88);
+  border: 2px solid var(--oak-mid);
+  color: var(--oak-deep);
+  font-size: 12px;
+  line-height: 1.5;
+  box-shadow: 0 6px 18px rgba(32, 18, 10, 0.22);
+  z-index: 2;
+}
+
+.mock-desktop-note strong {
+  display: block;
+  margin-bottom: 3px;
+  font-size: 13px;
+}
+
+/* Floating transparent pet host on mock desktop */
+.mock-pet-floating {
+  position: absolute;
+  z-index: 15;
+  background: transparent;
+  overflow: visible;
+}
+
+.mock-pet-floating.click-through {
+  pointer-events: none;
+  opacity: 0.92;
+}
+
+.mock-pet-floating.show-bounds {
+  outline: 1px dashed rgba(255, 248, 235, 0.8);
+  outline-offset: 2px;
+}
+
+.mock-pet-hidden-banner {
+  position: absolute;
+  right: 24px;
+  bottom: 64px;
+  z-index: 18;
+  background: rgba(59, 33, 22, 0.92);
+  color: var(--parchment);
+  border: 2px solid var(--oak-light);
+  border-radius: 10px;
+  padding: 10px 14px;
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+}
+
+.mock-pet-hidden-banner button {
+  appearance: none;
+  border: 1px solid var(--oak-deep);
+  background: var(--parchment);
+  color: var(--oak-deep);
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* Mock Windows 11-style Taskbar */
+.mock-taskbar {
+  position: relative;
+  width: 100%;
+  height: 44px;
+  margin-top: auto;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 14px;
+  background: rgba(24, 28, 36, 0.82);
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(12px);
+  color: #f1f5f9;
+  font-size: 12px;
+  z-index: 20;
+}
+
+.mock-taskbar-center {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.mock-taskbar-pill {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.1);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+}
+
+.mock-tray {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mock-tray-btn {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.1);
+  color: #f8fafc;
+  padding: 4px 9px;
+  border-radius: 6px;
+  font-size: 11px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.mock-tray-btn:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.mock-tray-btn.active {
+  background: rgba(234, 179, 8, 0.28);
+  border-color: rgba(250, 204, 21, 0.65);
+  color: #fef08a;
+}
+
+.mock-clock {
+  font-size: 11px;
+  line-height: 1.2;
+  text-align: right;
+  color: #e2e8f0;
+  min-width: 48px;
+}
+
+/* ==========================================================================
+   Homestead & Split-View Containers
+   ========================================================================== */
+.homestead-pane {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  position: relative;
+  background: #231710;
+  overflow: hidden;
+}
+
+.split-pet-pane {
+  width: 340px;
+  flex-shrink: 0;
+  height: 100%;
+  border-left: 3px solid #26140b;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  overflow: hidden;
+}
+
+@media (max-width: 960px) {
+  .launcher-subtitle {
+    display: none;
+  }
+
+  .split-pet-pane {
+    width: 280px;
+  }
+}
+
+.error-card {
+  margin: auto;
+  max-width: 480px;
+  padding: 20px 24px;
+  background: var(--parchment);
+  color: var(--oak-deep);
+  border: 3px solid var(--oak-deep);
+  border-radius: 12px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
+}
+
+.error-card h2 {
+  margin: 0 0 8px;
+  font-size: 16px;
+}
+
+.error-card pre {
+  margin: 8px 0 0;
+  padding: 10px;
+  background: #fff8eb;
+  border: 1px solid var(--oak-light);
+  border-radius: 6px;
+  font-size: 12px;
+  overflow: auto;
+  white-space: pre-wrap;
+}
