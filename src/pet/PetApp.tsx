@@ -1,10 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  PET_LOGICAL_HEIGHT,
-  PET_LOGICAL_WIDTH,
+  HD_PET_BUFFER_HEIGHT,
+  HD_PET_BUFFER_WIDTH,
   getItemIconDataUrl,
+  getPetPortraitAssetUrl,
   getPortraitDataUrl,
-  renderDesktopPet,
+  getPreferredItemIconUrl,
+  getUiIconUrl,
+  preloadPetAssets,
+  renderDesktopPetHd,
+  subscribeAssetLoads,
+  type UiIconId,
 } from '../art/sprites';
 import {
   ACTIVITY_LABELS,
@@ -45,9 +51,6 @@ import {
 } from '../platform/bridge';
 import './pet.css';
 
-const RENDER_SCALE = 3; // 80x64 -> crisp 240x192 integer pixel scaling
-const CANVAS_W = PET_LOGICAL_WIDTH * RENDER_SCALE;
-const CANVAS_H = PET_LOGICAL_HEIGHT * RENDER_SCALE;
 const DRAG_THRESHOLD_PX = 5;
 
 const PREVIEW_ACTIVITIES: ReadonlyArray<{ id: PetActivity | null; label: string }> = [
@@ -72,6 +75,73 @@ function isUrgentActivity(activity: PetActivity): boolean {
   return activity === 'sick' || activity === 'clinic' || activity === 'runaway';
 }
 
+interface ArtIconProps {
+  iconId: UiIconId;
+  size?: 'sm' | 'default' | 'md';
+  fallbackItemId?: ItemId;
+}
+
+/**
+ * Renders handcrafted transparent PNG UI icons from `/assets/icons/*.png`
+ * with automatic fallback to procedural pixel art (ZERO OS emojis!).
+ */
+function ArtIcon({ iconId, size = 'default', fallbackItemId }: ArtIconProps): JSX.Element | null {
+  const [failed, setFailed] = useState(false);
+  const src = getUiIconUrl(iconId);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
+
+  if (failed) {
+    if (fallbackItemId) {
+      return (
+        <img
+          src={getItemIconDataUrl(fallbackItemId)}
+          alt=""
+          className={`pet-ui-icon${size !== 'default' ? ` ${size}` : ''}`}
+          draggable={false}
+        />
+      );
+    }
+    return null;
+  }
+
+  return (
+    <img
+      src={src}
+      alt=""
+      className={`pet-ui-icon${size !== 'default' ? ` ${size}` : ''}`}
+      draggable={false}
+      onError={() => setFailed(true)}
+    />
+  );
+}
+
+interface FoodItemIconProps {
+  itemId: ItemId;
+}
+
+function FoodItemIcon({ itemId }: FoodItemIconProps): JSX.Element {
+  const preferred = getPreferredItemIconUrl(itemId);
+  const fallback = useMemo(() => getItemIconDataUrl(itemId), [itemId]);
+  const [useFallback, setUseFallback] = useState(!preferred);
+
+  useEffect(() => {
+    setUseFallback(!preferred);
+  }, [preferred]);
+
+  return (
+    <img
+      src={useFallback || !preferred ? fallback : preferred}
+      alt=""
+      className="pet-item-icon"
+      draggable={false}
+      onError={() => setUseFallback(true)}
+    />
+  );
+}
+
 export function PetApp(): JSX.Element {
   const [save, setSave] = useState<SaveState>(() => createInitialState());
   const [menuOpen, setMenuOpen] = useState(false);
@@ -80,6 +150,8 @@ export function PetApp(): JSX.Element {
   const [previewActivity, setPreviewActivity] = useState<PetActivity | null>(null);
   const [bubbleMessage, setBubbleMessage] = useState<string | null>(null);
   const [bubbleUrgent, setBubbleUrgent] = useState(false);
+  const [portraitFallback, setPortraitFallback] = useState(false);
+  const [, setAssetVersion] = useState(0);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const saveRef = useRef<SaveState>(save);
@@ -116,6 +188,24 @@ export function PetApp(): JSX.Element {
     startY: number;
     didDrag: boolean;
   } | null>(null);
+
+  // Preload HD transparent PNG pet sprites & icons on mount
+  useEffect(() => {
+    preloadPetAssets();
+    return subscribeAssetLoads(() => {
+      setAssetVersion((v) => v + 1);
+    });
+  }, []);
+
+  const portraitHdUrl = getPetPortraitAssetUrl(save.gender, save.stage);
+  const portraitFallbackUrl = useMemo(
+    () => getPortraitDataUrl(save.gender, save.stage),
+    [save.gender, save.stage],
+  );
+
+  useEffect(() => {
+    setPortraitFallback(false);
+  }, [portraitHdUrl]);
 
   const showBubble = useCallback((text: string | null, urgent = false, persistMs = 5500) => {
     if (bubbleTimerRef.current !== null) {
@@ -165,7 +255,7 @@ export function PetApp(): JSX.Element {
     };
   }, [showBubble]);
 
-  // Real-time 1-second simulation tick (persists on meaningful change or every 30s)
+  // Real-time 1-second simulation tick
   useEffect(() => {
     const id = window.setInterval(() => {
       const now = Date.now();
@@ -213,7 +303,7 @@ export function PetApp(): JSX.Element {
     [showBubble],
   );
 
-  // Smooth 12fps idle / 24fps interactive Canvas 2D pixel art loop
+  // Silky 15fps idle / 24fps interactive Canvas 2D HD PNG animation loop
   useEffect(() => {
     let rafId = 0;
 
@@ -233,7 +323,7 @@ export function PetApp(): JSX.Element {
         effectiveActivity === 'study' ||
         effectiveActivity === 'sick';
 
-      const targetFps = isInteractive ? 24 : 12;
+      const targetFps = isInteractive ? 24 : 15;
       const minDelta = 1000 / targetFps;
       if (nowPerf - anim.lastFrameAt < minDelta) {
         return;
@@ -242,12 +332,10 @@ export function PetApp(): JSX.Element {
       anim.lastFrameAt = nowPerf;
       anim.tick += 1;
 
-      // Decay heart burst smoothly
       if (anim.petHeartBurst > 0) {
         anim.petHeartBurst = Math.max(0, anim.petHeartBurst - dt * 0.85);
       }
 
-      // Natural blinking cadence
       if (nowPerf >= anim.nextBlinkAt) {
         anim.blinkUntil = nowPerf + 145;
         anim.nextBlinkAt = nowPerf + 2900 + Math.random() * 2400;
@@ -262,12 +350,12 @@ export function PetApp(): JSX.Element {
         anim.petHeartBurst <= 0
       ) {
         if (!anim.isWalking && nowPerf >= anim.nextPatrolAt) {
-          anim.walkTargetX = Math.round((Math.random() - 0.5) * 24);
+          anim.walkTargetX = Math.round((Math.random() - 0.5) * 20);
           anim.isWalking = Math.abs(anim.walkTargetX - anim.walkOffsetX) >= 3;
           if (anim.isWalking) {
             anim.facing = anim.walkTargetX < anim.walkOffsetX ? 'left' : 'right';
           }
-          anim.nextPatrolAt = nowPerf + 4200 + Math.random() * 4500;
+          anim.nextPatrolAt = nowPerf + 4400 + Math.random() * 4400;
         }
         if (anim.isWalking) {
           const diff = anim.walkTargetX - anim.walkOffsetX;
@@ -275,12 +363,12 @@ export function PetApp(): JSX.Element {
             anim.walkOffsetX = anim.walkTargetX;
             anim.isWalking = false;
           } else {
-            anim.walkOffsetX += Math.sign(diff) * Math.min(Math.abs(diff), dt * 11);
+            anim.walkOffsetX += Math.sign(diff) * Math.min(Math.abs(diff), dt * 10);
           }
         }
       } else {
         anim.isWalking = false;
-        anim.walkOffsetX += (0 - anim.walkOffsetX) * 0.25;
+        anim.walkOffsetX += (0 - anim.walkOffsetX) * 0.22;
       }
 
       const canvas = canvasRef.current;
@@ -288,22 +376,19 @@ export function PetApp(): JSX.Element {
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
 
-      renderDesktopPet(
-        ctx,
-        {
-          gender: current.gender,
-          stage: current.stage,
-          activity: effectiveActivity,
-          tick: anim.tick,
-          eggWarmth: current.eggWarmth,
-          facing: anim.facing,
-          walkOffsetX: anim.walkOffsetX,
-          isWalking: anim.isWalking,
-          blinking,
-          petHeartBurst: anim.petHeartBurst,
-        },
-        RENDER_SCALE,
-      );
+      renderDesktopPetHd(ctx, {
+        gender: current.gender,
+        stage: current.stage,
+        activity: effectiveActivity,
+        tick: anim.tick,
+        timeSec: nowPerf / 1000,
+        eggWarmth: current.eggWarmth,
+        facing: anim.facing,
+        walkOffsetX: anim.walkOffsetX,
+        isWalking: anim.isWalking,
+        blinking,
+        petHeartBurst: anim.petHeartBurst,
+      });
     };
 
     rafId = window.requestAnimationFrame(frameLoop);
@@ -384,11 +469,6 @@ export function PetApp(): JSX.Element {
     });
   }, [save.inventory]);
 
-  const portraitUrl = useMemo(
-    () => getPortraitDataUrl(save.gender, save.stage),
-    [save.gender, save.stage],
-  );
-
   const todayKey = getLocalDateKey(Date.now());
   const canClaimAllowance =
     (save.stage === 'egg' || save.stage === 'baby') && save.allowanceClaimedDate !== todayKey;
@@ -468,7 +548,7 @@ export function PetApp(): JSX.Element {
       onContextMenu={handleContextMenu}
       aria-label="橡果小精灵桌面宠"
     >
-      {/* Quiet floating pixel speech bubble */}
+      {/* Quiet carved-parchment speech bubble above pet */}
       {bubbleMessage && !menuOpen && (
         <div
           className={`pet-bubble${bubbleUrgent ? ' urgent' : ''}`}
@@ -480,7 +560,7 @@ export function PetApp(): JSX.Element {
         </div>
       )}
 
-      {/* Transparent HD Pixel Art Cutout Sprite Canvas */}
+      {/* Transparent High-Craft Acorn Sprite Stage (ZERO background box) */}
       <div
         className="pet-canvas-stage"
         onPointerDown={handleStagePointerDown}
@@ -494,8 +574,8 @@ export function PetApp(): JSX.Element {
       >
         <canvas
           ref={canvasRef}
-          width={CANVAS_W}
-          height={CANVAS_H}
+          width={HD_PET_BUFFER_WIDTH}
+          height={HD_PET_BUFFER_HEIGHT}
           className="pet-sprite-canvas"
         />
       </div>
@@ -512,8 +592,8 @@ export function PetApp(): JSX.Element {
         </button>
       )}
 
-      {/* Subtle hover-only dock (100% invisible when mouse is away!) */}
-      <div className={`pet-hover-dock${menuOpen ? ' pinned' : ''}`}>
+      {/* Discreet hover-only carved-oak pill dock (invisible at rest and hidden while menu is open) */}
+      <div className={`pet-hover-dock${menuOpen ? ' hidden' : ''}`} aria-hidden={menuOpen}>
         <button
           type="button"
           className="pet-dock-btn drag-grip"
@@ -525,7 +605,7 @@ export function PetApp(): JSX.Element {
           }}
           title="按住拖动桌宠位置"
         >
-          ✥
+          移动
         </button>
         <button
           type="button"
@@ -533,18 +613,20 @@ export function PetApp(): JSX.Element {
           onClick={() => setMenuOpen((v) => !v)}
           aria-expanded={menuOpen}
         >
-          {menuOpen ? '收起' : '照料'}
+          <ArtIcon iconId="nav-backpack" size="sm" />
+          <span>{menuOpen ? '收起' : '照料'}</span>
         </button>
         <button
           type="button"
           className="pet-dock-btn primary"
           onClick={handleOpenHomestead}
         >
-          🏡 农庄
+          <ArtIcon iconId="tool-hoe" size="sm" />
+          <span>农庄</span>
         </button>
       </div>
 
-      {/* Compact Oak-Parchment Quick Care Popup Menu (fits inside 260x280 Tauri window) */}
+      {/* Carved-Oak Beveled Wood & Parchment Quick-Care Menu (fits inside 250×270!) */}
       {menuOpen && (
         <div
           className="pet-menu-backdrop"
@@ -554,366 +636,407 @@ export function PetApp(): JSX.Element {
             }
           }}
         >
-          <div className="pet-menu-card" role="dialog" aria-label="快捷照料菜单">
-            {/* Header */}
-            <div className="pet-menu-header">
-              <div className="pet-portrait-frame">
-                <img
-                  src={portraitUrl}
-                  alt={save.name}
-                  className="pet-portrait-img"
-                  draggable={false}
-                />
-              </div>
-              <div className="pet-header-info">
-                <div className="pet-header-row">
-                  <span className="pet-name">{save.name}</span>
-                  <span className="pet-gold-tag">{save.gold}G</span>
-                </div>
-                <div className="pet-badges-row">
-                  <span className="pet-stage-badge">{STAGE_LABELS[save.stage]}</span>
-                  <button
-                    type="button"
-                    className={`pet-gender-toggle ${save.gender}`}
-                    onClick={handleToggleGender}
-                    title="点击切换男宝 / 女宝外观"
-                  >
-                    {GENDER_LABELS[save.gender]} ⇄
-                  </button>
-                </div>
-              </div>
-              <button
-                type="button"
-                className="pet-close-btn"
-                onClick={() => setMenuOpen(false)}
-                aria-label="关闭菜单"
-              >
-                ×
-              </button>
-            </div>
+          <div className="pet-menu-frame" role="dialog" aria-label="快捷照料菜单">
+            <span className="pet-rivet tl" aria-hidden="true" />
+            <span className="pet-rivet tr" aria-hidden="true" />
+            <span className="pet-rivet bl" aria-hidden="true" />
+            <span className="pet-rivet br" aria-hidden="true" />
 
-            {/* Egg Incubation Progress OR 4 Mini Stat Bars */}
-            {save.stage === 'egg' ? (
-              <div className="pet-egg-bar-box">
-                <div className="pet-egg-row">
-                  <span>🥚 孵化保温进度</span>
-                  <span>{Math.round(save.eggWarmth)}%</span>
+            <div className="pet-menu-card">
+              {/* Top Character Plaque */}
+              <div className="pet-menu-header">
+                <div className="pet-portrait-frame">
+                  <div className="pet-portrait-inner">
+                    <img
+                      src={portraitFallback ? portraitFallbackUrl : portraitHdUrl}
+                      alt={save.name}
+                      className="pet-portrait-img"
+                      draggable={false}
+                      onError={() => setPortraitFallback(true)}
+                    />
+                  </div>
                 </div>
-                <div className="pet-stat-track">
-                  <div
-                    className="pet-stat-fill hunger"
-                    style={{ width: `${Math.round(save.eggWarmth)}%` }}
-                  />
+                <div className="pet-header-info">
+                  <div className="pet-header-row">
+                    <span className="pet-name">{save.name}</span>
+                    <span className="pet-gold-tag">
+                      <ArtIcon iconId="coin" size="sm" />
+                      <span>{save.gold} G</span>
+                    </span>
+                  </div>
+                  <div className="pet-badges-row">
+                    <span className="pet-stage-badge">
+                      <span className="pet-stage-dot" aria-hidden="true" />
+                      <span>{STAGE_LABELS[save.stage]}</span>
+                    </span>
+                    <button
+                      type="button"
+                      className={`pet-gender-toggle ${save.gender}`}
+                      onClick={handleToggleGender}
+                      title="点击切换男宝 / 女宝外观"
+                    >
+                      {GENDER_LABELS[save.gender]}
+                    </button>
+                  </div>
                 </div>
                 <button
                   type="button"
-                  className="pet-action-btn"
-                  onClick={() => {
-                    animRef.current.petHeartBurst = 1;
-                    applyAction(warmEgg(save, Date.now()));
-                  }}
+                  className="pet-close-btn"
+                  onClick={() => setMenuOpen(false)}
+                  aria-label="关闭菜单"
                 >
-                  ✨ 轻拍保温 (+25%)
+                  ×
                 </button>
               </div>
-            ) : (
-              <div className="pet-stats-grid">
-                <div className="pet-stat-item">
-                  <div className={`pet-stat-label${save.stats.hunger <= 25 ? ' low' : ''}`}>
-                    <span>饱食</span>
-                    <span>{Math.round(save.stats.hunger)}</span>
+
+              {/* Egg Warmth Progress OR Glossy Recessed Jewel-Toned Stat Ribbon */}
+              {save.stage === 'egg' ? (
+                <div className="pet-egg-bar-box">
+                  <div className="pet-egg-row">
+                    <span>橡果蛋孵化保温</span>
+                    <span>{Math.round(save.eggWarmth)}%</span>
                   </div>
                   <div className="pet-stat-track">
                     <div
                       className="pet-stat-fill hunger"
-                      style={{ width: `${Math.round(save.stats.hunger)}%` }}
+                      style={{ width: `${Math.round(save.eggWarmth)}%` }}
                     />
                   </div>
+                  <button
+                    type="button"
+                    className="pet-action-btn"
+                    onClick={() => {
+                      animRef.current.petHeartBurst = 1;
+                      applyAction(warmEgg(save, Date.now()));
+                    }}
+                  >
+                    <ArtIcon iconId="tool-auto" size="sm" />
+                    <span>轻拍保温 (+25%)</span>
+                  </button>
                 </div>
+              ) : (
+                <div className="pet-stats-grid">
+                  <div className="pet-stat-item">
+                    <ArtIcon iconId="stat-hunger" fallbackItemId="strawberry_pie" />
+                    <div className="pet-stat-bar-col">
+                      <div className={`pet-stat-label${save.stats.hunger <= 25 ? ' low' : ''}`}>
+                        <span>饱食</span>
+                        <span>{Math.round(save.stats.hunger)}</span>
+                      </div>
+                      <div className="pet-stat-track">
+                        <div
+                          className="pet-stat-fill hunger"
+                          style={{ width: `${Math.round(save.stats.hunger)}%` }}
+                        />
+                      </div>
+                    </div>
+                  </div>
 
-                <div className="pet-stat-item">
-                  <div className={`pet-stat-label${save.stats.cleanliness <= 25 ? ' low' : ''}`}>
-                    <span>清洁</span>
-                    <span>{Math.round(save.stats.cleanliness)}</span>
+                  <div className="pet-stat-item">
+                    <ArtIcon iconId="stat-clean" fallbackItemId="soap" />
+                    <div className="pet-stat-bar-col">
+                      <div
+                        className={`pet-stat-label${save.stats.cleanliness <= 25 ? ' low' : ''}`}
+                      >
+                        <span>清洁</span>
+                        <span>{Math.round(save.stats.cleanliness)}</span>
+                      </div>
+                      <div className="pet-stat-track">
+                        <div
+                          className="pet-stat-fill clean"
+                          style={{ width: `${Math.round(save.stats.cleanliness)}%` }}
+                        />
+                      </div>
+                    </div>
                   </div>
-                  <div className="pet-stat-track">
-                    <div
-                      className="pet-stat-fill clean"
-                      style={{ width: `${Math.round(save.stats.cleanliness)}%` }}
-                    />
-                  </div>
-                </div>
 
-                <div className="pet-stat-item">
-                  <div className={`pet-stat-label${save.stats.mood <= 25 ? ' low' : ''}`}>
-                    <span>心情</span>
-                    <span>{Math.round(save.stats.mood)}</span>
+                  <div className="pet-stat-item">
+                    <ArtIcon iconId="stat-mood" fallbackItemId="gift_ribbon" />
+                    <div className="pet-stat-bar-col">
+                      <div className={`pet-stat-label${save.stats.mood <= 25 ? ' low' : ''}`}>
+                        <span>心情</span>
+                        <span>{Math.round(save.stats.mood)}</span>
+                      </div>
+                      <div className="pet-stat-track">
+                        <div
+                          className="pet-stat-fill mood"
+                          style={{ width: `${Math.round(save.stats.mood)}%` }}
+                        />
+                      </div>
+                    </div>
                   </div>
-                  <div className="pet-stat-track">
-                    <div
-                      className="pet-stat-fill mood"
-                      style={{ width: `${Math.round(save.stats.mood)}%` }}
-                    />
-                  </div>
-                </div>
 
-                <div className="pet-stat-item">
-                  <div className={`pet-stat-label${save.stats.energy <= 20 ? ' low' : ''}`}>
-                    <span>体力</span>
-                    <span>{Math.round(save.stats.energy)}</span>
-                  </div>
-                  <div className="pet-stat-track">
-                    <div
-                      className="pet-stat-fill energy"
-                      style={{ width: `${Math.round(save.stats.energy)}%` }}
-                    />
+                  <div className="pet-stat-item">
+                    <ArtIcon iconId="stat-energy" fallbackItemId="berry_milk" />
+                    <div className="pet-stat-bar-col">
+                      <div className={`pet-stat-label${save.stats.energy <= 20 ? ' low' : ''}`}>
+                        <span>体力</span>
+                        <span>{Math.round(save.stats.energy)}</span>
+                      </div>
+                      <div className="pet-stat-track">
+                        <div
+                          className="pet-stat-fill energy"
+                          style={{ width: `${Math.round(save.stats.energy)}%` }}
+                        />
+                      </div>
+                    </div>
                   </div>
                 </div>
-              </div>
-            )}
+              )}
 
-            {/* Urgent Clinic / Runaway Rescue Safeguard */}
-            {isInTrouble && (
-              <div className="pet-urgent-box">
-                <div className="pet-urgent-title">
-                  {save.activity === 'clinic'
-                    ? '🏥 小橡果在小镇诊所休养中！'
-                    : '📮 小橡果离家出走了！'}
+              {/* Urgent Clinic / Runaway Rescue Safeguard */}
+              {isInTrouble && (
+                <div className="pet-urgent-box">
+                  <div className="pet-urgent-title">
+                    <ArtIcon iconId="nav-clinic" size="sm" />
+                    <span>
+                      {save.activity === 'clinic'
+                        ? '小橡果正在小镇诊所休养'
+                        : '小橡果离家出走啦'}
+                    </span>
+                  </div>
+                  <div className="pet-urgent-actions">
+                    <button
+                      type="button"
+                      className="pet-chip"
+                      onClick={() =>
+                        applyAction(rescueFromClinicOrRunaway(save, 'pay', Date.now()))
+                      }
+                    >
+                      支付 {rescueFee}G
+                    </button>
+                    <button
+                      type="button"
+                      className="pet-chip"
+                      onClick={() =>
+                        applyAction(rescueFromClinicOrRunaway(save, 'iou', Date.now()))
+                      }
+                    >
+                      义诊欠条 (0G)
+                    </button>
+                    <button
+                      type="button"
+                      className="pet-chip"
+                      onClick={() =>
+                        applyAction(rescueFromClinicOrRunaway(save, 'apologize', Date.now()))
+                      }
+                    >
+                      温柔道歉 ({save.apologyCount}/{APOLOGIES_REQUIRED})
+                    </button>
+                  </div>
                 </div>
-                <div className="pet-urgent-actions">
+              )}
+
+              {!isInTrouble && save.clinicDebt > 0 && (
+                <div className="pet-urgent-box">
+                  <div className="pet-urgent-title">
+                    <ArtIcon iconId="nav-clinic" size="sm" />
+                    <span>未还诊所欠条：{save.clinicDebt} G</span>
+                  </div>
                   <button
                     type="button"
                     className="pet-chip"
-                    onClick={() =>
-                      applyAction(rescueFromClinicOrRunaway(save, 'pay', Date.now()))
-                    }
+                    disabled={save.gold < save.clinicDebt}
+                    onClick={() => applyAction(repayClinicDebt(save), false)}
                   >
-                    支付 {rescueFee}G
-                  </button>
-                  <button
-                    type="button"
-                    className="pet-chip"
-                    onClick={() =>
-                      applyAction(rescueFromClinicOrRunaway(save, 'iou', Date.now()))
-                    }
-                  >
-                    义诊欠条 (0G)
-                  </button>
-                  <button
-                    type="button"
-                    className="pet-chip"
-                    onClick={() =>
-                      applyAction(rescueFromClinicOrRunaway(save, 'apologize', Date.now()))
-                    }
-                  >
-                    温柔道歉 ({save.apologyCount}/{APOLOGIES_REQUIRED})
+                    一次性还清 ({save.clinicDebt} G)
                   </button>
                 </div>
-              </div>
-            )}
+              )}
 
-            {!isInTrouble && save.clinicDebt > 0 && (
-              <div className="pet-urgent-box">
-                <div className="pet-urgent-title">📄 未还诊所欠条：{save.clinicDebt}G</div>
+              {/* Quick Care Carved-Oak Buttons (ZERO OS emojis!) */}
+              <div className="pet-care-grid">
                 <button
                   type="button"
-                  className="pet-chip"
-                  disabled={save.gold < save.clinicDebt}
-                  onClick={() => applyAction(repayClinicDebt(save), false)}
+                  className={`pet-action-btn${foodOpen ? ' active' : ''}`}
+                  disabled={save.stage === 'egg' || isInTrouble}
+                  onClick={() => setFoodOpen((v) => !v)}
                 >
-                  一次性还清 ({save.clinicDebt}G)
+                  <ArtIcon iconId="stat-hunger" size="sm" fallbackItemId="strawberry_pie" />
+                  <span>喂食</span>
+                </button>
+                <button
+                  type="button"
+                  className="pet-action-btn"
+                  disabled={save.stage === 'egg' || isInTrouble}
+                  onClick={handleBathe}
+                  title={`消耗橡木香皂（当前 ${save.inventory.soap ?? 0}）`}
+                >
+                  <ArtIcon iconId="care-bath" size="sm" fallbackItemId="soap" />
+                  <span>洗澡({save.inventory.soap ?? 0})</span>
+                </button>
+                <button
+                  type="button"
+                  className={`pet-action-btn${save.activity === 'sick' ? ' alert' : ''}`}
+                  disabled={save.stage === 'egg' || isInTrouble}
+                  onClick={handleTreat}
+                  title={`消耗草药茶（当前 ${save.inventory.herbal_tea ?? 0}）`}
+                >
+                  <ArtIcon iconId="care-tea" size="sm" fallbackItemId="herbal_tea" />
+                  <span>吃药({save.inventory.herbal_tea ?? 0})</span>
+                </button>
+
+                <button
+                  type="button"
+                  className={`pet-action-btn${save.activity === 'sleep' ? ' active' : ''}`}
+                  disabled={save.stage === 'egg' || isInTrouble}
+                  onClick={handleToggleSleep}
+                >
+                  <ArtIcon iconId="care-lamp" size="sm" />
+                  <span>{save.activity === 'sleep' ? '唤醒' : '睡觉'}</span>
+                </button>
+                <button
+                  type="button"
+                  className="pet-action-btn"
+                  disabled={!canClaimAllowance}
+                  onClick={handleClaimAllowance}
+                  title="蛋与幼年期每日可领 +35G 新手津贴"
+                >
+                  <ArtIcon iconId="coin" size="sm" />
+                  <span>{canClaimAllowance ? '津贴' : '已领'}</span>
+                </button>
+                <button
+                  type="button"
+                  className="pet-action-btn"
+                  onClick={() => {
+                    const line =
+                      CUTE_IDLE_CHATTER[Math.floor(Math.random() * CUTE_IDLE_CHATTER.length)];
+                    setMenuOpen(false);
+                    showBubble(line, false, 4500);
+                  }}
+                >
+                  <ArtIcon iconId="stat-mood" size="sm" fallbackItemId="gift_ribbon" />
+                  <span>逗逗</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="pet-action-btn homestead-cta"
+                  onClick={handleOpenHomestead}
+                >
+                  <ArtIcon iconId="nav-shop" size="sm" />
+                  <span>进入田园农庄</span>
+                </button>
+                <button
+                  type="button"
+                  className="pet-action-btn muted"
+                  onClick={handleHidePet}
+                  title="隐藏桌面小宠，可随时从托盘呼出"
+                >
+                  <ArtIcon iconId="btn-gear" size="sm" />
+                  <span>隐藏</span>
                 </button>
               </div>
-            )}
 
-            {/* Quick Care Grid */}
-            <div className="pet-care-grid">
-              <button
-                type="button"
-                className={`pet-action-btn${foodOpen ? ' active' : ''}`}
-                disabled={save.stage === 'egg' || isInTrouble}
-                onClick={() => setFoodOpen((v) => !v)}
-              >
-                🥧 喂食
-              </button>
-              <button
-                type="button"
-                className="pet-action-btn"
-                disabled={save.stage === 'egg' || isInTrouble}
-                onClick={handleBathe}
-                title={`消耗橡木香皂（当前 ${save.inventory.soap ?? 0}）`}
-              >
-                🛁 洗澡({save.inventory.soap ?? 0})
-              </button>
-              <button
-                type="button"
-                className={`pet-action-btn${save.activity === 'sick' ? ' alert' : ''}`}
-                disabled={save.stage === 'egg' || isInTrouble}
-                onClick={handleTreat}
-                title={`消耗草药茶（当前 ${save.inventory.herbal_tea ?? 0}）`}
-              >
-                🍵 吃药({save.inventory.herbal_tea ?? 0})
-              </button>
-
-              <button
-                type="button"
-                className={`pet-action-btn${save.activity === 'sleep' ? ' active' : ''}`}
-                disabled={save.stage === 'egg' || isInTrouble}
-                onClick={handleToggleSleep}
-              >
-                {save.activity === 'sleep' ? '☀️ 唤醒' : '🕯️ 睡觉'}
-              </button>
-              <button
-                type="button"
-                className="pet-action-btn"
-                disabled={!canClaimAllowance}
-                onClick={handleClaimAllowance}
-                title="蛋与幼年期每日可领 +35G 新手津贴"
-              >
-                {canClaimAllowance ? '🪙 津贴' : '🪙 已领'}
-              </button>
-              <button
-                type="button"
-                className="pet-action-btn"
-                onClick={() => {
-                  const line =
-                    CUTE_IDLE_CHATTER[Math.floor(Math.random() * CUTE_IDLE_CHATTER.length)];
-                  setMenuOpen(false);
-                  showBubble(line, false, 4500);
-                }}
-              >
-                💬 逗逗
-              </button>
-
-              <button
-                type="button"
-                className="pet-action-btn homestead-cta"
-                onClick={handleOpenHomestead}
-              >
-                🏡 进入田园农庄
-              </button>
-              <button
-                type="button"
-                className="pet-action-btn muted"
-                onClick={handleHidePet}
-                title="隐藏桌面小宠，可随时从托盘呼出"
-              >
-                🔕 隐藏
-              </button>
-            </div>
-
-            {/* Inline Owned Food Picker */}
-            {foodOpen && (
-              <div className="pet-food-drawer">
-                {ownedFoods.length === 0 ? (
-                  <div className="pet-empty-note">
-                    背包里暂无食物，去农庄杂货铺买面包或自己做草莓派吧！
-                  </div>
-                ) : (
-                  <div className="pet-food-list">
-                    {ownedFoods.map((itemId) => {
-                      const def = ITEMS[itemId];
-                      const count = save.inventory[itemId] ?? 0;
-                      return (
-                        <button
-                          key={itemId}
-                          type="button"
-                          className="pet-food-row"
-                          onClick={() => handleFeedItem(itemId)}
-                        >
-                          <span className="pet-food-left">
-                            <img
-                              src={getItemIconDataUrl(itemId)}
-                              alt=""
-                              className="pet-item-icon"
-                              draggable={false}
-                            />
-                            <span>
-                              {def.name} ×{count}
+              {/* Inline Owned Food Picker */}
+              {foodOpen && (
+                <div className="pet-food-drawer">
+                  {ownedFoods.length === 0 ? (
+                    <div className="pet-empty-note">
+                      背包里暂无食物，去农庄杂货铺买面包或做草莓派吧！
+                    </div>
+                  ) : (
+                    <div className="pet-food-list">
+                      {ownedFoods.map((itemId) => {
+                        const def = ITEMS[itemId];
+                        const count = save.inventory[itemId] ?? 0;
+                        return (
+                          <button
+                            key={itemId}
+                            type="button"
+                            className="pet-food-row"
+                            onClick={() => handleFeedItem(itemId)}
+                          >
+                            <span className="pet-food-left">
+                              <FoodItemIcon itemId={itemId} />
+                              <span>
+                                {def.name} ×{count}
+                              </span>
                             </span>
-                          </span>
-                          <span className="pet-food-meta">
-                            饱食+{def.stats.hunger ?? 0}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Discreet Demo Fast-Forward & 6-State Cutout Preview Drawer */}
-            <button
-              type="button"
-              className="pet-dev-toggle"
-              onClick={() => setDevOpen((v) => !v)}
-            >
-              <span>⏱ 演示快进 / 动作预览</span>
-              <span>{devOpen ? '▾' : '▸'}</span>
-            </button>
-
-            {devOpen && (
-              <div className="pet-dev-drawer">
-                <div className="pet-dev-section-label">真实时间快进（测试孵化/作物/进化）</div>
-                <div className="pet-dev-chips">
-                  <button
-                    type="button"
-                    className="pet-chip"
-                    onClick={() => handleFastForward(10 * MINUTE_MS)}
-                  >
-                    +10分
-                  </button>
-                  <button
-                    type="button"
-                    className="pet-chip"
-                    onClick={() => handleFastForward(2 * HOUR_MS)}
-                  >
-                    +2小时
-                  </button>
-                  <button
-                    type="button"
-                    className="pet-chip"
-                    onClick={() => handleFastForward(1 * DAY_MS)}
-                  >
-                    +1天
-                  </button>
-                  <button
-                    type="button"
-                    className="pet-chip"
-                    onClick={() => handleFastForward(14 * DAY_MS)}
-                  >
-                    +14天
-                  </button>
-                  <button
-                    type="button"
-                    className="pet-chip"
-                    onClick={() => handleFastForward(21 * DAY_MS)}
-                  >
-                    +21天
-                  </button>
+                            <span className="pet-food-meta">饱食+{def.stats.hunger ?? 0}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
+              )}
 
-                <div className="pet-dev-section-label">透明抠图状态预览</div>
-                <div className="pet-dev-chips">
-                  {PREVIEW_ACTIVITIES.map((item) => (
+              {/* Discreet Demo Fast-Forward & 6-State Cutout Preview Drawer */}
+              <button
+                type="button"
+                className="pet-dev-toggle"
+                onClick={() => setDevOpen((v) => !v)}
+              >
+                <span className="pet-dev-toggle-left">
+                  <ArtIcon iconId="btn-fastforward" size="sm" />
+                  <span>演示快进 / 动作预览</span>
+                </span>
+                <span>{devOpen ? '收起' : '展开'}</span>
+              </button>
+
+              {devOpen && (
+                <div className="pet-dev-drawer">
+                  <div className="pet-dev-section-label">真实时间快进（测试孵化/作物/进化）</div>
+                  <div className="pet-dev-chips">
                     <button
-                      key={item.label}
                       type="button"
-                      className={`pet-chip${previewActivity === item.id ? ' active' : ''}`}
-                      onClick={() => {
-                        setPreviewActivity(item.id);
-                        if (item.id !== null) {
-                          setMenuOpen(false);
-                        }
-                      }}
+                      className="pet-chip"
+                      onClick={() => handleFastForward(10 * MINUTE_MS)}
                     >
-                      {item.label}
+                      +10分
                     </button>
-                  ))}
+                    <button
+                      type="button"
+                      className="pet-chip"
+                      onClick={() => handleFastForward(2 * HOUR_MS)}
+                    >
+                      +2小时
+                    </button>
+                    <button
+                      type="button"
+                      className="pet-chip"
+                      onClick={() => handleFastForward(1 * DAY_MS)}
+                    >
+                      +1天
+                    </button>
+                    <button
+                      type="button"
+                      className="pet-chip"
+                      onClick={() => handleFastForward(14 * DAY_MS)}
+                    >
+                      +14天
+                    </button>
+                    <button
+                      type="button"
+                      className="pet-chip"
+                      onClick={() => handleFastForward(21 * DAY_MS)}
+                    >
+                      +21天
+                    </button>
+                  </div>
+
+                  <div className="pet-dev-section-label">透明抠图状态预览</div>
+                  <div className="pet-dev-chips">
+                    {PREVIEW_ACTIVITIES.map((item) => (
+                      <button
+                        key={item.label}
+                        type="button"
+                        className={`pet-chip${previewActivity === item.id ? ' active' : ''}`}
+                        onClick={() => {
+                          setPreviewActivity(item.id);
+                          if (item.id !== null) {
+                            setMenuOpen(false);
+                          }
+                        }}
+                      >
+                        {item.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         </div>
       )}

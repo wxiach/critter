@@ -1,0 +1,603 @@
+{
+  "version": 2,
+  "homestead": {
+    "mapBase": "/assets/homestead/map-base.png",
+    "width": 1280,
+    "height": 720,
+    "layout": "isometric-3x4",
+    "spawnPoint": {
+      "x": 0.44,
+      "y": 0.445
+    },
+    "walkBounds": {
+      "minX": 0.08,
+      "maxX": 0.92,
+      "minY": 0.22,
+      "maxY": 0.93
+    },
+    "gardenGates": [
+      {
+        "id": "nw",
+        "x": 0.43,
+        "y": 0.485
+      },
+      {
+        "id": "ne",
+        "x": 0.66,
+        "y": 0.48
+      },
+      {
+        "id": "sw",
+        "x": 0.44,
+        "y": 0.695
+      },
+      {
+        "id": "se",
+        "x": 0.67,
+        "y": 0.7
+      }
+    ],
+    "obstacles": [
+      {
+        "id": "cottage",
+        "shape": "rect",
+        "x": 0.095,
+        "y": 0.06,
+        "w": 0.275,
+        "h": 0.385
+      },
+      {
+        "id": "shop",
+        "shape": "rect",
+        "x": 0.64,
+        "y": 0.05,
+        "w": 0.285,
+        "h": 0.38
+      },
+      {
+        "id": "pond",
+        "shape": "ellipse",
+        "cx": 0.195,
+        "cy": 0.825,
+        "rx": 0.14,
+        "ry": 0.115
+      },
+      {
+        "id": "well",
+        "shape": "circle",
+        "cx": 0.112,
+        "cy": 0.665,
+        "r": 0.048
+      },
+      {
+        "id": "clinicBoard",
+        "shape": "rect",
+        "x": 0.88,
+        "y": 0.625,
+        "w": 0.095,
+        "h": 0.205
+      },
+      {
+        "id": "doctorNpc",
+        "shape": "circle",
+        "cx": 0.865,
+        "cy": 0.775,
+        "r": 0.028
+      }
+    ],
+    "plots": [
+      {
+        "id": 0,
+        "row": 0,
+        "col": 0,
+        "x": 0.4081,
+        "y": 0.6043,
+        "w": 0.0852,
+        "h": 0.0861,
+        "polygon": [
+          {
+            "x": 0.3981,
+            "y": 0.5636
+          },
+          {
+            "x": 0.4504,
+            "y": 0.616
+          },
+          {
+            "x": 0.4173,
+            "y": 0.6504
+          },
+          {
+            "x": 0.3645,
+            "y": 0.5953
+          }
+        ]
+      },
+      {
+        "id": 1,
+        "row": 0,
+        "col": 1,
+        "x": 0.4522,
+        "y": 0.5647,
+        "w": 0.0867,
+        "h": 0.0819,
+        "polygon": [
+          {
+            "x": 0.4427,
+            "y": 0.5233
+          },
+          {
+            "x": 0.4957,
+            "y": 0.5727
+          },
+          {
+            "x": 0.4577,
+            "y": 0.6061
+          },
+          {
+            "x": 0.4082,
+            "y": 0.5564
+          }
+        ]
+      },
+      {
+        "id": 2,
+        "row": 0,
+        "col": 2,
+        "x": 0.5119,
+        "y": 0.5053,
+        "w": 0.0852,
+        "h": 0.0806,
+        "polygon": [
+          {
+            "x": 0.4969,
+            "y": 0.4668
+          },
+          {
+            "x": 0.5543,
+            "y": 0.516
+          },
+          {
+            "x": 0.5222,
+            "y": 0.5475
+          },
+          {
+            "x": 0.4684,
+            "y": 0.4908
+          }
+        ]
+      },
+      {
+        "id": 3,
+        "row": 0,
+        "col": 3,
+        "x": 0.5552,
+        "y": 0.467,
+        "w": 0.0844,
+        "h": 0.0806,
+        "polygon": [
+          {
+            "x": 0.5441,
+            "y": 0.4276
+          },
+          {
+            "x": 0.598,
+            "y": 0.4755
+          },
+          {
+            "x": 0.5643,
+            "y": 0.5087
+          },
+          {
+            "x": 0.5129,
+            "y": 0.4563
+          }
+        ]
+      },
+      {
+        "id": 4,
+        "row": 1,
+        "col": 0,
+        "x": 0.4818,
+        "y": 0.6703,
+        "w": 0.0813,
+        "h": 0.0792,
+        "polygon": [
+          {
+            "x": 0.4673,
+            "y": 0.6306
+          },
+          {
+            "x": 0.523,
+            "y": 0.6783
+          },
+          {
+            "x": 0.49,
+            "y": 0.7101
+          },
+          {
+            "x": 0.441,
+            "y": 0.6619
+          }
+        ]
+      },
+      {
+        "id": 5,
+        "row": 1,
+        "col": 1,
+        "x": 0.524,
+        "y": 0.6296,
+        "w": 0.082,
+        "h": 0.0806,
+        "polygon": [
+          {
+            "x": 0.5198,
+            "y": 0.5897
+          },
+          {
+            "x": 0.5644,
+            "y": 0.6396
+          },
+          {
+            "x": 0.533,
+            "y": 0.6712
+          },
+          {
+            "x": 0.4817,
+            "y": 0.6217
+          }
+        ]
+      },
+      {
+        "id": 6,
+        "row": 1,
+        "col": 2,
+        "x": 0.5811,
+        "y": 0.574,
+        "w": 0.0836,
+        "h": 0.0819,
+        "polygon": [
+          {
+            "x": 0.5734,
+            "y": 0.5329
+          },
+          {
+            "x": 0.6238,
+            "y": 0.5825
+          },
+          {
+            "x": 0.5918,
+            "y": 0.6155
+          },
+          {
+            "x": 0.5395,
+            "y": 0.5662
+          }
+        ]
+      },
+      {
+        "id": 7,
+        "row": 1,
+        "col": 3,
+        "x": 0.6258,
+        "y": 0.5339,
+        "w": 0.0836,
+        "h": 0.0819,
+        "polygon": [
+          {
+            "x": 0.6161,
+            "y": 0.4927
+          },
+          {
+            "x": 0.6676,
+            "y": 0.5422
+          },
+          {
+            "x": 0.6363,
+            "y": 0.5753
+          },
+          {
+            "x": 0.5832,
+            "y": 0.5259
+          }
+        ]
+      },
+      {
+        "id": 8,
+        "row": 2,
+        "col": 0,
+        "x": 0.5494,
+        "y": 0.7381,
+        "w": 0.0828,
+        "h": 0.0806,
+        "polygon": [
+          {
+            "x": 0.5378,
+            "y": 0.697
+          },
+          {
+            "x": 0.591,
+            "y": 0.7464
+          },
+          {
+            "x": 0.5545,
+            "y": 0.7784
+          },
+          {
+            "x": 0.5074,
+            "y": 0.7286
+          }
+        ]
+      },
+      {
+        "id": 9,
+        "row": 2,
+        "col": 1,
+        "x": 0.5917,
+        "y": 0.696,
+        "w": 0.0844,
+        "h": 0.0833,
+        "polygon": [
+          {
+            "x": 0.5843,
+            "y": 0.6551
+          },
+          {
+            "x": 0.6347,
+            "y": 0.7062
+          },
+          {
+            "x": 0.601,
+            "y": 0.7393
+          },
+          {
+            "x": 0.5496,
+            "y": 0.6884
+          }
+        ]
+      },
+      {
+        "id": 10,
+        "row": 2,
+        "col": 2,
+        "x": 0.6515,
+        "y": 0.6405,
+        "w": 0.0836,
+        "h": 0.0833,
+        "polygon": [
+          {
+            "x": 0.6394,
+            "y": 0.5985
+          },
+          {
+            "x": 0.6925,
+            "y": 0.6551
+          },
+          {
+            "x": 0.6638,
+            "y": 0.6821
+          },
+          {
+            "x": 0.6082,
+            "y": 0.6314
+          }
+        ]
+      },
+      {
+        "id": 11,
+        "row": 2,
+        "col": 3,
+        "x": 0.6943,
+        "y": 0.5981,
+        "w": 0.0852,
+        "h": 0.0819,
+        "polygon": [
+          {
+            "x": 0.6832,
+            "y": 0.5581
+          },
+          {
+            "x": 0.7379,
+            "y": 0.6061
+          },
+          {
+            "x": 0.7042,
+            "y": 0.6406
+          },
+          {
+            "x": 0.652,
+            "y": 0.5897
+          }
+        ]
+      }
+    ],
+    "landmarks": {
+      "cottageDoor": {
+        "x": 0.295,
+        "y": 0.425,
+        "r": 0.085,
+        "standX": 0.325,
+        "standY": 0.465,
+        "bounds": {
+          "x": 0.105,
+          "y": 0.08,
+          "w": 0.265,
+          "h": 0.385
+        },
+        "smokeOrigin": {
+          "x": 0.298,
+          "y": 0.068
+        }
+      },
+      "shopStall": {
+        "x": 0.775,
+        "y": 0.325,
+        "r": 0.095,
+        "standX": 0.72,
+        "standY": 0.415,
+        "bounds": {
+          "x": 0.64,
+          "y": 0.055,
+          "w": 0.275,
+          "h": 0.39
+        }
+      },
+      "clinicBoard": {
+        "x": 0.895,
+        "y": 0.73,
+        "r": 0.08,
+        "standX": 0.81,
+        "standY": 0.775,
+        "bounds": {
+          "x": 0.835,
+          "y": 0.62,
+          "w": 0.14,
+          "h": 0.22
+        }
+      },
+      "pondWell": {
+        "x": 0.115,
+        "y": 0.665,
+        "r": 0.075,
+        "standX": 0.225,
+        "standY": 0.625,
+        "bounds": {
+          "x": 0.065,
+          "y": 0.575,
+          "w": 0.265,
+          "h": 0.365
+        },
+        "pondCenter": {
+          "x": 0.195,
+          "y": 0.825,
+          "rx": 0.13,
+          "ry": 0.105
+        }
+      },
+      "gardenCenter": {
+        "x": 0.5523,
+        "y": 0.6018,
+        "r": 0.18
+      },
+      "kitchen": {
+        "x": 0.295,
+        "y": 0.425,
+        "r": 0.085,
+        "standX": 0.325,
+        "standY": 0.465,
+        "bounds": {
+          "x": 0.105,
+          "y": 0.08,
+          "w": 0.265,
+          "h": 0.385
+        },
+        "smokeOrigin": {
+          "x": 0.298,
+          "y": 0.068
+        }
+      },
+      "shop": {
+        "x": 0.775,
+        "y": 0.325,
+        "r": 0.095,
+        "standX": 0.72,
+        "standY": 0.415,
+        "bounds": {
+          "x": 0.64,
+          "y": 0.055,
+          "w": 0.275,
+          "h": 0.39
+        }
+      },
+      "clinic": {
+        "x": 0.895,
+        "y": 0.73,
+        "r": 0.08,
+        "standX": 0.81,
+        "standY": 0.775,
+        "bounds": {
+          "x": 0.835,
+          "y": 0.62,
+          "w": 0.14,
+          "h": 0.22
+        }
+      },
+      "well": {
+        "x": 0.115,
+        "y": 0.665,
+        "r": 0.075,
+        "standX": 0.225,
+        "standY": 0.625,
+        "bounds": {
+          "x": 0.065,
+          "y": 0.575,
+          "w": 0.265,
+          "h": 0.365
+        },
+        "pondCenter": {
+          "x": 0.195,
+          "y": 0.825,
+          "rx": 0.13,
+          "ry": 0.105
+        }
+      }
+    }
+  },
+  "pet": {
+    "egg": "/assets/pet/egg.png",
+    "boy-baby": "/assets/pet/boy-baby.png",
+    "boy-youth": "/assets/pet/boy-youth.png",
+    "boy-adult": "/assets/pet/boy-adult.png",
+    "girl-baby": "/assets/pet/girl-baby.png",
+    "girl-youth": "/assets/pet/girl-youth.png",
+    "girl-adult": "/assets/pet/girl-adult.png",
+    "portrait-boy": "/assets/pet/portrait-boy.png",
+    "portrait-girl": "/assets/pet/portrait-girl.png",
+    "state-happy": "/assets/pet/state-happy.png",
+    "state-eating": "/assets/pet/state-eating.png",
+    "state-bath": "/assets/pet/state-bath.png",
+    "state-sick": "/assets/pet/state-sick.png",
+    "state-sleep": "/assets/pet/state-sleep.png",
+    "state-study": "/assets/pet/state-study.png"
+  },
+  "crops": {
+    "radish-0": "/assets/crops/radish-0.png",
+    "radish-1": "/assets/crops/radish-1.png",
+    "radish-2": "/assets/crops/radish-2.png",
+    "radish-3": "/assets/crops/radish-3.png",
+    "lettuce-0": "/assets/crops/lettuce-0.png",
+    "lettuce-1": "/assets/crops/lettuce-1.png",
+    "lettuce-2": "/assets/crops/lettuce-2.png",
+    "lettuce-3": "/assets/crops/lettuce-3.png",
+    "strawberry-0": "/assets/crops/strawberry-0.png",
+    "strawberry-1": "/assets/crops/strawberry-1.png",
+    "strawberry-2": "/assets/crops/strawberry-2.png",
+    "strawberry-3": "/assets/crops/strawberry-3.png",
+    "pumpkin-0": "/assets/crops/pumpkin-0.png",
+    "pumpkin-1": "/assets/crops/pumpkin-1.png",
+    "pumpkin-2": "/assets/crops/pumpkin-2.png",
+    "pumpkin-3": "/assets/crops/pumpkin-3.png"
+  },
+  "icons": {
+    "stat-hunger": "/assets/icons/stat-hunger.png",
+    "stat-clean": "/assets/icons/stat-clean.png",
+    "stat-mood": "/assets/icons/stat-mood.png",
+    "stat-energy": "/assets/icons/stat-energy.png",
+    "coin": "/assets/icons/coin.png",
+    "tool-auto": "/assets/icons/tool-auto.png",
+    "tool-hoe": "/assets/icons/tool-hoe.png",
+    "tool-water": "/assets/icons/tool-water.png",
+    "tool-fertilizer": "/assets/icons/tool-fertilizer.png",
+    "tool-basket": "/assets/icons/tool-basket.png",
+    "nav-backpack": "/assets/icons/nav-backpack.png",
+    "nav-kitchen": "/assets/icons/nav-kitchen.png",
+    "nav-shop": "/assets/icons/nav-shop.png",
+    "nav-clinic": "/assets/icons/nav-clinic.png",
+    "btn-save": "/assets/icons/btn-save.png",
+    "btn-gear": "/assets/icons/btn-gear.png",
+    "btn-fastforward": "/assets/icons/btn-fastforward.png",
+    "care-bath": "/assets/icons/care-bath.png",
+    "care-tea": "/assets/icons/care-tea.png",
+    "care-lamp": "/assets/icons/care-lamp.png"
+  }
+}

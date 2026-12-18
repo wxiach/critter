@@ -1,19 +1,21 @@
 :root {
-  --oak-deep: #3b2116;
-  --oak-mid: #6b4226;
-  --oak-warm: #8d5b34;
-  --oak-light: #c89660;
-  --parchment: #fdf4e3;
-  --parchment-mid: #f5e4c3;
-  --parchment-shadow: #e2c99b;
-  --cream: #fff8eb;
-  --sage: #6d9863;
-  --sage-dark: #486b41;
+  --oak-outline: #3b2116;
+  --oak-deep: #4e2b18;
+  --oak-mid: #7c4c26;
+  --oak-warm: #a06a38;
+  --oak-highlight: #c48d55;
+  --oak-sheen: rgba(255, 236, 198, 0.42);
+  --brass: #e6ba62;
+  --brass-dark: #9c6c24;
+  --parchment: #fdf4df;
+  --parchment-mid: #f3e0b8;
+  --parchment-shadow: #dec28c;
+  --cream: #fff9ec;
+  --sage: #6ea352;
+  --sage-dark: #497535;
   --berry: #d45d5d;
   --gold: #eab308;
-  --sky-top: #7bb8e8;
-  --sky-bottom: #d8eef8;
-  --font-pixel: 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', system-ui, -apple-system, sans-serif;
+  --font-ui: 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', system-ui, -apple-system, sans-serif;
 }
 
 *,
@@ -29,11 +31,11 @@ body,
   padding: 0;
   width: 100%;
   height: 100%;
-  font-family: var(--font-pixel);
+  font-family: var(--font-ui);
   -webkit-font-smoothing: antialiased;
 }
 
-canvas {
+.pixel-art-canvas {
   image-rendering: pixelated;
   image-rendering: crisp-edges;
 }
@@ -56,18 +58,18 @@ html.window-pet #root {
 html.window-homestead,
 html.window-homestead body,
 html.window-homestead #root {
-  background: #231710;
-  color: var(--oak-deep);
+  background: #2c2015;
+  color: var(--oak-outline);
   overflow: hidden;
 }
 
 /* ==========================================================================
-   Cozy Browser Launcher (Default /)
+   Carved-Oak Cozy Browser Launcher (Default /)
    ========================================================================== */
 html.window-launcher,
 html.window-launcher body,
 html.window-launcher #root {
-  background: #281b14;
+  background: #2b1d14;
   color: var(--parchment);
   overflow: hidden;
 }
@@ -81,90 +83,140 @@ html.window-launcher #root {
 }
 
 .launcher-topbar {
-  height: 48px;
+  height: 50px;
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   padding: 0 14px;
-  background: linear-gradient(180deg, #5a3722 0%, #422616 100%);
-  border-bottom: 2px solid #26140b;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 224, 174, 0.04) 0px,
+      rgba(255, 224, 174, 0.04) 2px,
+      transparent 2px,
+      transparent 16px
+    ),
+    linear-gradient(180deg, #b68049 0%, #925f31 52%, #764822 100%);
+  border-bottom: 3px solid var(--oak-outline);
+  box-shadow:
+    inset 0 2px 0 var(--oak-sheen),
+    inset 0 -2px 0 rgba(59, 33, 22, 0.35),
+    0 3px 10px rgba(24, 12, 6, 0.42);
   z-index: 30;
 }
 
 .launcher-brand {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   min-width: 0;
 }
 
 .launcher-badge {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 6px;
-  background: var(--parchment);
-  border: 2px solid var(--oak-deep);
-  color: var(--oak-deep);
-  font-size: 16px;
-  box-shadow: inset 0 -2px 0 var(--parchment-shadow);
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  background: linear-gradient(180deg, var(--cream) 0%, var(--parchment-mid) 100%);
+  border: 2px solid var(--oak-outline);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.7),
+    inset 0 -2px 0 var(--parchment-shadow),
+    0 2px 0 rgba(59, 33, 22, 0.45);
   flex-shrink: 0;
 }
 
+.launcher-badge::before,
+.launcher-badge::after {
+  content: '';
+  position: absolute;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--brass);
+  border: 1px solid var(--oak-outline);
+}
+
+.launcher-badge::before {
+  top: 2px;
+  left: 2px;
+}
+
+.launcher-badge::after {
+  bottom: 2px;
+  right: 2px;
+}
+
+.launcher-title-wrap {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
 .launcher-title {
-  font-weight: 700;
+  font-weight: 800;
   font-size: 14px;
   color: var(--cream);
   letter-spacing: 0.4px;
+  text-shadow: 0 1px 0 var(--oak-outline), 0 2px 3px rgba(38, 18, 8, 0.45);
   white-space: nowrap;
 }
 
 .launcher-subtitle {
   font-size: 11px;
-  color: #e8cda8;
-  opacity: 0.9;
+  color: #f6e1bf;
+  text-shadow: 0 1px 0 rgba(59, 33, 22, 0.65);
   white-space: nowrap;
 }
 
 .launcher-tabs {
   display: flex;
   align-items: center;
-  gap: 6px;
-  background: rgba(24, 13, 8, 0.45);
+  gap: 5px;
+  background: linear-gradient(180deg, #5d361c 0%, #4d2c16 100%);
   padding: 4px;
-  border-radius: 8px;
-  border: 1px solid rgba(255, 238, 208, 0.14);
+  border-radius: 10px;
+  border: 2px solid var(--oak-outline);
+  box-shadow:
+    inset 0 2px 4px rgba(32, 16, 8, 0.45),
+    0 1px 0 rgba(255, 232, 186, 0.25);
 }
 
 .launcher-tab {
   appearance: none;
-  border: 1px solid transparent;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 2px solid transparent;
   background: transparent;
-  color: #ebd5b5;
-  padding: 5px 12px;
-  border-radius: 6px;
+  color: #f4dfc0;
+  padding: 4px 11px;
+  border-radius: 7px;
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 700;
   cursor: pointer;
   transition: background 120ms ease, color 120ms ease, transform 80ms ease;
   white-space: nowrap;
 }
 
 .launcher-tab:hover {
-  background: rgba(255, 244, 224, 0.12);
-  color: #fff8eb;
+  background: rgba(253, 244, 223, 0.14);
+  color: var(--cream);
 }
 
 .launcher-tab.active {
-  background: var(--parchment);
-  color: var(--oak-deep);
-  border-color: var(--oak-deep);
-  box-shadow: inset 0 -2px 0 var(--parchment-shadow);
+  background: linear-gradient(180deg, var(--cream) 0%, var(--parchment-mid) 100%);
+  color: var(--oak-outline);
+  border-color: var(--oak-outline);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.8),
+    inset 0 -2px 0 var(--parchment-shadow),
+    0 1px 3px rgba(32, 16, 8, 0.35);
 }
 
 .launcher-actions {
@@ -175,20 +227,46 @@ html.window-launcher #root {
 
 .launcher-chip-btn {
   appearance: none;
-  border: 1px solid rgba(255, 236, 204, 0.25);
-  background: rgba(255, 246, 229, 0.09);
-  color: #f4dfc0;
-  padding: 4px 9px;
-  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 2px solid var(--oak-outline);
+  background: linear-gradient(180deg, #c69158 0%, #9b6736 100%);
+  color: var(--cream);
+  padding: 4px 10px;
+  border-radius: 7px;
   font-size: 11px;
+  font-weight: 700;
   cursor: pointer;
   text-decoration: none;
+  text-shadow: 0 1px 0 rgba(59, 33, 22, 0.7);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 236, 198, 0.45),
+    inset 0 -2px 0 rgba(59, 33, 22, 0.3);
   white-space: nowrap;
+  transition: filter 100ms ease, transform 80ms ease;
 }
 
 .launcher-chip-btn:hover {
-  background: rgba(255, 246, 229, 0.18);
-  color: #ffffff;
+  filter: brightness(1.08);
+}
+
+.launcher-chip-btn:active {
+  transform: translateY(1px);
+}
+
+.launcher-svg-icon {
+  display: inline-block;
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+
+.launcher-portrait-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: 5px;
 }
 
 .launcher-stage {
@@ -216,7 +294,7 @@ html.window-launcher #root {
 
 .mock-desktop.wp-meadow {
   background:
-    radial-gradient(circle at 78% 22%, rgba(255, 244, 200, 0.65) 0%, rgba(255, 244, 200, 0) 28%),
+    radial-gradient(circle at 78% 22%, rgba(255, 245, 204, 0.7) 0%, rgba(255, 245, 204, 0) 28%),
     radial-gradient(ellipse at 50% 108%, #63a45b 0%, #4b8648 36%, transparent 37%),
     radial-gradient(ellipse at 18% 104%, #77b56a 0%, #5c9952 34%, transparent 35%),
     radial-gradient(ellipse at 86% 105%, #53904c 0%, #3d753b 32%, transparent 33%),
@@ -225,7 +303,7 @@ html.window-launcher #root {
 
 .mock-desktop.wp-warm {
   background:
-    radial-gradient(circle at 22% 24%, rgba(255, 214, 153, 0.35) 0%, transparent 45%),
+    radial-gradient(circle at 22% 24%, rgba(255, 214, 153, 0.38) 0%, transparent 45%),
     radial-gradient(circle at 80% 75%, rgba(235, 134, 108, 0.28) 0%, transparent 50%),
     linear-gradient(135deg, #3a2b4f 0%, #6d466b 46%, #c87d65 100%);
 }
@@ -267,80 +345,97 @@ html.window-launcher #root {
   gap: 4px;
   color: #ffffff;
   font-size: 11px;
+  font-weight: 600;
   text-align: center;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.72);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.78);
 }
 
 .mock-icon-glyph {
-  width: 36px;
-  height: 36px;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.22);
-  border: 1px solid rgba(255, 255, 255, 0.36);
-  backdrop-filter: blur(4px);
+  width: 38px;
+  height: 38px;
+  border-radius: 9px;
+  background: rgba(253, 244, 223, 0.26);
+  border: 1px solid rgba(255, 249, 236, 0.45);
+  backdrop-filter: blur(5px);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 18px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
 }
 
+/* Carved-oak floating wallpaper control bar */
 .mock-wallpaper-bar {
   position: absolute;
   top: 14px;
   right: 16px;
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 8px;
+  gap: 5px;
+  padding: 5px 7px;
   border-radius: 10px;
-  background: rgba(24, 17, 13, 0.6);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  backdrop-filter: blur(8px);
+  background: linear-gradient(180deg, rgba(148, 96, 51, 0.94) 0%, rgba(108, 66, 32, 0.96) 100%);
+  border: 2px solid var(--oak-outline);
+  box-shadow:
+    inset 0 1px 0 var(--oak-sheen),
+    inset 0 -2px 0 rgba(59, 33, 22, 0.35),
+    0 4px 12px rgba(28, 14, 6, 0.3);
   z-index: 10;
 }
 
 .mock-wp-btn {
   appearance: none;
-  border: 1px solid transparent;
-  background: rgba(255, 255, 255, 0.1);
-  color: #f6ead8;
+  border: 1.5px solid transparent;
+  background: rgba(59, 33, 22, 0.32);
+  color: var(--cream);
   font-size: 11px;
-  padding: 3px 8px;
+  font-weight: 700;
+  padding: 3px 9px;
   border-radius: 6px;
   cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background 100ms ease, color 100ms ease;
 }
 
 .mock-wp-btn:hover {
-  background: rgba(255, 255, 255, 0.2);
+  background: rgba(253, 244, 223, 0.2);
 }
 
 .mock-wp-btn.active {
-  background: var(--parchment);
-  color: var(--oak-deep);
-  border-color: var(--oak-deep);
-  font-weight: 600;
+  background: linear-gradient(180deg, var(--cream) 0%, var(--parchment-mid) 100%);
+  color: var(--oak-outline);
+  border-color: var(--oak-outline);
+  box-shadow: inset 0 -1px 0 var(--parchment-shadow);
 }
 
+/* Carved-oak & parchment desktop preview card */
 .mock-desktop-note {
   position: absolute;
-  left: 112px;
-  top: 20px;
-  max-width: 340px;
-  padding: 10px 14px;
-  border-radius: 10px;
-  background: rgba(253, 244, 227, 0.88);
-  border: 2px solid var(--oak-mid);
-  color: var(--oak-deep);
+  left: 108px;
+  top: 18px;
+  max-width: 348px;
+  padding: 11px 14px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, rgba(255, 249, 236, 0.96) 0%, rgba(243, 224, 184, 0.95) 100%);
+  border: 3px solid var(--oak-warm);
+  outline: 2px solid var(--oak-outline);
+  color: var(--oak-outline);
   font-size: 12px;
-  line-height: 1.5;
-  box-shadow: 0 6px 18px rgba(32, 18, 10, 0.22);
+  line-height: 1.55;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    inset 0 -2px 0 var(--parchment-shadow),
+    0 8px 20px rgba(32, 18, 10, 0.26);
   z-index: 2;
 }
 
 .mock-desktop-note strong {
-  display: block;
-  margin-bottom: 3px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
   font-size: 13px;
+  color: var(--oak-outline);
 }
 
 /* Floating transparent pet host on mock desktop */
@@ -357,7 +452,7 @@ html.window-launcher #root {
 }
 
 .mock-pet-floating.show-bounds {
-  outline: 1px dashed rgba(255, 248, 235, 0.8);
+  outline: 1.5px dashed rgba(255, 248, 235, 0.85);
   outline-offset: 2px;
 }
 
@@ -366,31 +461,34 @@ html.window-launcher #root {
   right: 24px;
   bottom: 64px;
   z-index: 18;
-  background: rgba(59, 33, 22, 0.92);
-  color: var(--parchment);
-  border: 2px solid var(--oak-light);
+  background: linear-gradient(180deg, #9c6736 0%, #784b24 100%);
+  color: var(--cream);
+  border: 2px solid var(--oak-outline);
   border-radius: 10px;
   padding: 10px 14px;
   font-size: 12px;
+  font-weight: 600;
   display: flex;
   align-items: center;
   gap: 10px;
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+  box-shadow:
+    inset 0 1px 0 var(--oak-sheen),
+    0 8px 20px rgba(0, 0, 0, 0.35);
 }
 
 .mock-pet-hidden-banner button {
   appearance: none;
-  border: 1px solid var(--oak-deep);
-  background: var(--parchment);
-  color: var(--oak-deep);
+  border: 2px solid var(--oak-outline);
+  background: linear-gradient(180deg, var(--cream) 0%, var(--parchment-mid) 100%);
+  color: var(--oak-outline);
   padding: 4px 10px;
-  border-radius: 6px;
+  border-radius: 7px;
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 800;
   cursor: pointer;
 }
 
-/* Mock Windows 11-style Taskbar */
+/* Mock Windows 11-style Taskbar pinned strictly at bottom */
 .mock-taskbar {
   position: relative;
   width: 100%;
@@ -401,10 +499,10 @@ html.window-launcher #root {
   align-items: center;
   justify-content: space-between;
   padding: 0 14px;
-  background: rgba(24, 28, 36, 0.82);
-  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(28, 24, 22, 0.84);
+  border-top: 1px solid rgba(255, 240, 214, 0.16);
   backdrop-filter: blur(12px);
-  color: #f1f5f9;
+  color: #f8f2e8;
   font-size: 12px;
   z-index: 20;
 }
@@ -412,18 +510,18 @@ html.window-launcher #root {
 .mock-taskbar-center {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 .mock-taskbar-pill {
-  width: 28px;
-  height: 28px;
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.1);
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  background: rgba(255, 248, 235, 0.1);
+  border: 1px solid rgba(255, 248, 235, 0.12);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 14px;
 }
 
 .mock-tray {
@@ -434,33 +532,38 @@ html.window-launcher #root {
 
 .mock-tray-btn {
   appearance: none;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(255, 255, 255, 0.1);
-  color: #f8fafc;
+  border: 1.5px solid rgba(255, 236, 200, 0.24);
+  background: rgba(148, 96, 51, 0.36);
+  color: var(--cream);
   padding: 4px 9px;
-  border-radius: 6px;
+  border-radius: 7px;
   font-size: 11px;
+  font-weight: 700;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background 100ms ease, border-color 100ms ease;
 }
 
 .mock-tray-btn:hover {
-  background: rgba(255, 255, 255, 0.2);
+  background: rgba(180, 125, 71, 0.55);
+  border-color: rgba(255, 236, 200, 0.45);
 }
 
 .mock-tray-btn.active {
-  background: rgba(234, 179, 8, 0.28);
-  border-color: rgba(250, 204, 21, 0.65);
-  color: #fef08a;
+  background: rgba(230, 186, 98, 0.3);
+  border-color: var(--brass);
+  color: #fef0c0;
 }
 
 .mock-clock {
   font-size: 11px;
   line-height: 1.2;
   text-align: right;
-  color: #e2e8f0;
+  color: #efe3d2;
   min-width: 48px;
 }
 
@@ -473,19 +576,52 @@ html.window-launcher #root {
   min-height: 0;
   height: 100%;
   position: relative;
-  background: #231710;
+  background: #2c2015;
   overflow: hidden;
 }
 
 .split-pet-pane {
-  width: 340px;
+  width: 320px;
   flex-shrink: 0;
   height: 100%;
-  border-left: 3px solid #26140b;
+  border-left: 3px solid var(--oak-outline);
   display: flex;
   flex-direction: column;
   position: relative;
   overflow: hidden;
+}
+
+.split-pet-pane .mock-wallpaper-bar {
+  top: 10px;
+  left: 8px;
+  right: 8px;
+  justify-content: center;
+  gap: 3px;
+  padding: 4px 5px;
+}
+
+.split-pet-pane .mock-wp-btn {
+  font-size: 10px;
+  padding: 3px 6px;
+}
+
+.split-pet-pane .mock-taskbar {
+  padding: 0 8px;
+}
+
+.split-pet-pane .mock-tray {
+  gap: 5px;
+}
+
+.split-pet-pane .mock-tray-btn {
+  padding: 3px 6px;
+  font-size: 10px;
+  gap: 4px;
+}
+
+.split-pet-pane .mock-clock {
+  min-width: 36px;
+  font-size: 10px;
 }
 
 @media (max-width: 960px) {
@@ -494,7 +630,7 @@ html.window-launcher #root {
   }
 
   .split-pet-pane {
-    width: 280px;
+    width: 274px;
   }
 }
 
@@ -502,9 +638,10 @@ html.window-launcher #root {
   margin: auto;
   max-width: 480px;
   padding: 20px 24px;
-  background: var(--parchment);
-  color: var(--oak-deep);
-  border: 3px solid var(--oak-deep);
+  background: linear-gradient(180deg, var(--cream) 0%, var(--parchment-mid) 100%);
+  color: var(--oak-outline);
+  border: 3px solid var(--oak-warm);
+  outline: 2px solid var(--oak-outline);
   border-radius: 12px;
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
 }
@@ -517,8 +654,8 @@ html.window-launcher #root {
 .error-card pre {
   margin: 8px 0 0;
   padding: 10px;
-  background: #fff8eb;
-  border: 1px solid var(--oak-light);
+  background: var(--cream);
+  border: 1.5px solid var(--oak-warm);
   border-radius: 6px;
   font-size: 12px;
   overflow: auto;

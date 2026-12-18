@@ -235,7 +235,7 @@ export async function openHomesteadWindow(): Promise<void> {
       // Standalone ?window=pet tab without launcher shell — open homestead in new tab/window
       const url = new URL(window.location.href);
       url.searchParams.set('window', 'homestead');
-      const opened = window.open(url.toString(), 'critter-homestead', 'width=1040,height=720');
+      const opened = window.open(url.toString(), 'critter-homestead', 'width=960,height=540');
       if (!opened) {
         window.location.href = url.toString();
       }

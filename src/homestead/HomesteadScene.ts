@@ -1,40 +1,24 @@
 import Phaser from 'phaser';
 import { CROPS } from '../core';
-import type { CropId, FarmTile, SaveState } from '../core';
+import type { CropId, FarmTile, Gender, GrowthStage, SaveState } from '../core';
 import {
   getCropTextureKey,
   getPetTextureKey,
   registerPhaserTextures,
 } from '../art/sprites';
 import {
-  BUSH_PLACEMENTS,
-  FLOWER_PLACEMENTS,
-  GARDEN_FENCES,
-  LANDMARKS,
-  LANTERN_POSTS,
-  MAP_COLS,
-  MAP_ROWS,
-  OAK_TREES,
-  SPAWN_TILE,
-  TILE_SIZE,
-  WORLD_HEIGHT,
-  WORLD_WIDTH,
-  createCollisionGrid,
-  farmTileIdAt,
-  farmTileToGrid,
-  findGridPath,
-  getDayPhaseVisual,
-  getGroundKind,
-  pxToTile,
-  tileCenterPx,
-  type GridPoint,
-  type LandmarkId,
-  type LandmarkZone,
-} from './mapLayout';
+  WORLD_BASE_HEIGHT,
+  WORLD_BASE_WIDTH,
+  createDefaultHomesteadLayout,
+  getCropAssetUrl,
+  getPetStageAssetUrl,
+  getPetStateAssetUrl,
+  getUiIconUrl,
+  type NormalizedHomesteadLayout,
+} from './homesteadAssets';
+import { getDayPhaseVisual, type LandmarkId } from './mapLayout';
 
 export type FarmTool = 'auto' | 'till' | 'plant' | 'water' | 'fertilize' | 'harvest';
-
-export type Direction = 'down' | 'up' | 'left' | 'right';
 
 export type WorldFxKind =
   | 'till'
@@ -63,26 +47,28 @@ export interface HomesteadSceneBridge {
   getState: () => SaveState;
   getSelectedTool: () => FarmTool;
   getSelectedSeed: () => CropId;
+  getLayout: () => NormalizedHomesteadLayout;
   onFarmInteract: (tileId: number) => FarmActionFeedback;
   onLandmarkInteract: (landmarkId: LandmarkId) => void;
   onPetSelfClick: () => FarmActionFeedback;
   onNearbyPromptChange: (prompt: NearbyPrompt | null) => void;
 }
 
-interface FarmVisualSlot {
+interface PlotVisual {
   tileId: number;
-  col: number;
-  row: number;
-  cx: number;
-  cy: number;
-  soil: Phaser.GameObjects.Image;
-  fertilizerOverlay: Phaser.GameObjects.Image;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  poly: Phaser.Math.Vector2[];
+  soilGfx: Phaser.GameObjects.Graphics;
   crop: Phaser.GameObjects.Image;
-  readyIcon: Phaser.GameObjects.Image;
+  readyBadge: Phaser.GameObjects.Container;
+  lastVisualHash: string;
 }
 
-interface FireflyParticle {
-  obj: Phaser.GameObjects.Rectangle;
+interface AmbientMote {
+  dot: Phaser.GameObjects.Arc;
   glow: Phaser.GameObjects.Arc;
   baseX: number;
   baseY: number;
@@ -92,13 +78,21 @@ interface FireflyParticle {
   phase: number;
 }
 
-interface PendingArrivalAction {
-  kind: 'farm' | 'landmark';
+interface PendingWalkTarget {
+  x: number;
+  y: number;
+  arrivalKind: 'none' | 'farm' | 'landmark';
   tileId?: number;
   landmarkId?: LandmarkId;
-  targetX: number;
-  targetY: number;
+  interactDist: number;
 }
+
+const LANDMARK_META: Record<LandmarkId, { label: string; actionHint: string }> = {
+  kitchen: { label: '橡木小屋 · 厨房', actionHint: '打开自宅厨房与休整' },
+  shop: { label: '村庄杂货铺', actionHint: '与杂货店老板交易' },
+  clinic: { label: '小镇诊所与布告栏', actionHint: '查看诊所照料与布告栏' },
+  well: { label: '清泉石井', actionHint: '打一桶清甜井水' },
+};
 
 function getCropVisualStage(tile: FarmTile): 0 | 1 | 2 | 3 {
   if (tile.ready || tile.growthProgress >= 1) return 3;
@@ -107,92 +101,132 @@ function getCropVisualStage(tile: FarmTile): 0 | 1 | 2 | 3 {
   return 0;
 }
 
-function tileHash(col: number, row: number): number {
-  const n = Math.sin(col * 12.9898 + row * 78.233) * 43758.5453;
-  return Math.abs(Math.floor((n - Math.floor(n)) * 1000));
+function getHdPetKey(gender: Gender, stage: GrowthStage): string {
+  return stage === 'egg' ? 'hd_pet_egg' : `hd_pet_${gender}_${stage}`;
+}
+
+function getHdCropKey(cropId: CropId, stage: 0 | 1 | 2 | 3): string {
+  return `hd_crop_${cropId}_${stage}`;
 }
 
 export class HomesteadScene extends Phaser.Scene {
   private bridge: HomesteadSceneBridge;
-  private collisionGrid: boolean[][] = [];
+  private layout: NormalizedHomesteadLayout;
   private currentState: SaveState;
   private sceneReady = false;
   private modalOpen = false;
-  private preferredZoom: 1 | 2 | 'auto' = 'auto';
 
   // Player state
   private player!: Phaser.GameObjects.Image;
   private playerShadow!: Phaser.GameObjects.Ellipse;
   private playerSleepTag!: Phaser.GameObjects.Text;
-  private playerSickDot!: Phaser.GameObjects.Arc;
-  private playerDir: Direction = 'down';
-  private walkAnimTimer = 0;
-  private walkFrame: 0 | 1 | 2 = 0;
+  private playerX = WORLD_BASE_WIDTH * 0.56;
+  private playerY = WORLD_BASE_HEIGHT * 0.5;
+  private facingLeft = false;
   private isMoving = false;
-  private readonly moveSpeed = 114;
+  private walkPhase = 0;
+  private hopOffset = 0;
+  private readonly moveSpeed = 220;
 
-  // Click-to-walk pathing
-  private walkPath: GridPoint[] = [];
-  private pendingAction: PendingArrivalAction | null = null;
+  // Click-to-walk target
+  private walkTarget: PendingWalkTarget | null = null;
   private moveMarker!: Phaser.GameObjects.Graphics;
   private moveMarkerTimer = 0;
 
-  // World layers & visuals
-  private pondTiles: Phaser.GameObjects.Image[] = [];
-  private pondAnimTimer = 0;
-  private pondFrame: 0 | 1 = 0;
-  private farmSlots: FarmVisualSlot[] = [];
-  private hoverOutline!: Phaser.GameObjects.Graphics;
-  private hoveredFarmTileId: number | null = null;
+  // Interactive world visuals
+  private plotVisuals: PlotVisual[] = [];
+  private hoverGfx!: Phaser.GameObjects.Graphics;
+  private hoveredPlotId: number | null = null;
   private hoveredLandmarkId: LandmarkId | null = null;
+  private clinicAlertBadge!: Phaser.GameObjects.Container;
 
-  // NPCs & animated ambient props
-  private shopkeeperNpc!: Phaser.GameObjects.Image;
-  private doctorNpc!: Phaser.GameObjects.Image;
-  private clinicAlertIcon!: Phaser.GameObjects.Text;
-  private clouds: Phaser.GameObjects.Image[] = [];
-  private fireflies: FireflyParticle[] = [];
-  private lanternHalos: Phaser.GameObjects.Arc[] = [];
+  // Living world ambient elements
+  private motes: AmbientMote[] = [];
+  private lanternPools: Phaser.GameObjects.Arc[] = [];
   private dayTintOverlay!: Phaser.GameObjects.Rectangle;
   private chimneyTimer = 0;
+  private pondRippleTimer = 0;
   private sleepZTimer = 0;
   private dayCheckTimer = 0;
   private elapsedSec = 0;
 
-  // Input keys (non-capturing so text inputs in React modals work cleanly)
+  // Window keyboard state (non-capturing so text inputs in React modals work cleanly)
   private keyState: Record<string, boolean> = {};
   private onWindowKeyDown?: (ev: KeyboardEvent) => void;
   private onWindowKeyUp?: (ev: KeyboardEvent) => void;
   private onWindowBlur?: () => void;
 
-  // Last reported nearby prompt to avoid redundant React re-renders
   private lastPromptKey = '';
 
   constructor(bridge: HomesteadSceneBridge) {
     super({ key: 'HomesteadScene' });
     this.bridge = bridge;
+    this.layout = bridge.getLayout() ?? createDefaultHomesteadLayout();
     this.currentState = bridge.getState();
   }
 
+  preload(): void {
+    this.layout = this.bridge.getLayout();
+
+    // Suppress unhandled noise if an asset is still syncing; procedural fallbacks cover any miss
+    this.load.on('loaderror', () => {
+      // Handled gracefully via textures.exists checks in create()
+    });
+
+    // 1. Lush pastoral homestead backdrop
+    this.load.image('hd_map_base', this.layout.mapBaseUrl);
+
+    // 2. Acorn Sprite transparent stage PNGs
+    this.load.image('hd_pet_egg', getPetStageAssetUrl('boy', 'egg'));
+    const genders: readonly Gender[] = ['boy', 'girl'];
+    const stages: readonly GrowthStage[] = ['baby', 'youth', 'adult'];
+    for (const gender of genders) {
+      for (const stage of stages) {
+        this.load.image(getHdPetKey(gender, stage), getPetStageAssetUrl(gender, stage));
+      }
+    }
+    const sleepUrl = getPetStateAssetUrl('sleep');
+    if (sleepUrl) this.load.image('hd_pet_state_sleep', sleepUrl);
+    const sickUrl = getPetStateAssetUrl('sick');
+    if (sickUrl) this.load.image('hd_pet_state_sick', sickUrl);
+
+    // 3. 16 HD transparent crop PNGs (4 crops × 4 stages)
+    const cropIds: readonly CropId[] = ['radish', 'lettuce', 'strawberry', 'pumpkin'];
+    const cropStages: readonly (0 | 1 | 2 | 3)[] = [0, 1, 2, 3];
+    for (const cid of cropIds) {
+      for (const st of cropStages) {
+        this.load.image(getHdCropKey(cid, st), getCropAssetUrl(cid, st));
+      }
+    }
+
+    // 4. FX & HUD particle icons
+    this.load.image('hd_icon_heart', getUiIconUrl('stat-mood'));
+    this.load.image('hd_icon_water', getUiIconUrl('stat-clean'));
+    this.load.image('hd_icon_sparkle', getUiIconUrl('tool-auto'));
+    this.load.image('hd_icon_basket', getUiIconUrl('tool-basket'));
+  }
+
   create(): void {
-    this.collisionGrid = createCollisionGrid();
-    registerPhaserTextures(this);
+    this.layout = this.bridge.getLayout();
+    // Register procedural textures lazily only as safety fallback if any HD file is absent
+    if (!this.textures.exists('hd_pet_boy_baby') || !this.textures.exists('hd_crop_radish_3')) {
+      registerPhaserTextures(this);
+    }
 
-    this.cameras.main.setBackgroundColor('#2a4421');
-    this.cameras.main.setRoundPixels(true);
+    this.cameras.main.setBackgroundColor('#2f4b24');
+    this.cameras.main.setRoundPixels(false);
 
-    this.buildGroundAndPond();
-    this.buildFarmGrid();
-    this.buildArchitectureAndProps();
-    this.buildLanterns();
+    this.buildBackdrop();
+    this.buildFarmPlots();
+    this.buildClinicAlert();
     this.buildPlayer();
-    this.buildAmbientSkyAndFireflies();
-    this.buildDayLightingOverlay();
+    this.buildAmbientDetails();
+    this.buildDayLighting();
     this.buildInteractionGraphics();
     this.setupInputs();
 
-    this.cameras.main.startFollow(this.player, true, 0.14, 0.14);
-    this.applyCameraZoom();
+    this.cameras.main.startFollow(this.player, false, 0.12, 0.12);
+    this.applyCameraFit();
 
     this.scale.on('resize', this.handleResize, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.cleanupListeners, this);
@@ -206,38 +240,58 @@ export class HomesteadScene extends Phaser.Scene {
     this.currentState = state;
     if (!this.sceneReady) return;
 
-    this.refreshFarmTiles();
-    this.refreshPlayerTexture();
+    this.refreshFarmPlots();
+    this.refreshPlayerSprite();
     this.refreshClinicAlert();
     this.updateNearbyPrompt();
+  }
+
+  public applyLayout(layout: NormalizedHomesteadLayout): void {
+    this.layout = layout;
+    if (!this.sceneReady) return;
+    // Reposition plots dynamically if manifest finished loading after scene boot
+    for (const pv of this.plotVisuals) {
+      const def = this.layout.plots[pv.tileId];
+      if (!def) continue;
+      pv.x = def.cx * WORLD_BASE_WIDTH;
+      pv.y = def.cy * WORLD_BASE_HEIGHT;
+      pv.w = def.w * WORLD_BASE_WIDTH;
+      pv.h = def.h * WORLD_BASE_HEIGHT;
+      pv.poly = def.polygon.map(
+        (pt) => new Phaser.Math.Vector2(pt.x * WORLD_BASE_WIDTH, pt.y * WORLD_BASE_HEIGHT),
+      );
+      pv.crop.setPosition(pv.x, pv.y + pv.h * 0.24);
+      pv.crop.setDepth(pv.y + 4);
+      pv.readyBadge.setPosition(pv.x, pv.y - pv.h * 0.48);
+      pv.lastVisualHash = '';
+    }
+    const cl = this.layout.landmarks.clinic;
+    this.clinicAlertBadge.setPosition(
+      cl.x * WORLD_BASE_WIDTH,
+      cl.y * WORLD_BASE_HEIGHT - 56,
+    );
+    this.refreshFarmPlots();
   }
 
   public setModalOpen(open: boolean): void {
     this.modalOpen = open;
     if (open) {
       this.keyState = {};
-      this.walkPath = [];
-      this.pendingAction = null;
-    }
-  }
-
-  public setIntegerZoom(zoom: 1 | 2 | 'auto'): void {
-    this.preferredZoom = zoom;
-    if (this.cameras?.main) {
-      this.applyCameraZoom();
+      this.walkTarget = null;
+      this.clearHover();
     }
   }
 
   public triggerNearbyAction(): void {
-    if (this.modalOpen || !this.player) return;
-    const nearLandmark = this.findNearestLandmarkInRange();
-    if (nearLandmark) {
-      this.executeLandmark(nearLandmark.id);
+    if (this.modalOpen || !this.sceneReady) return;
+    const nearLm = this.findNearestLandmarkInRange();
+    if (nearLm) {
+      this.executeLandmark(nearLm);
       return;
     }
-    const targetTileId = this.findFacingOrUnderFarmTile();
-    if (targetTileId !== null) {
-      this.executeFarmTile(targetTileId);
+    const nearPlot = this.findNearestPlotInRange(112);
+    if (nearPlot !== null) {
+      this.executeFarmPlot(nearPlot);
     }
   }
 
@@ -248,340 +302,188 @@ export class HomesteadScene extends Phaser.Scene {
     label?: string,
   ): void {
     if (!this.sceneReady) return;
-    const x = worldX ?? this.player?.x ?? WORLD_WIDTH / 2;
-    const y = worldY ?? (this.player ? this.player.y - 16 : WORLD_HEIGHT / 2);
-
+    const x = worldX ?? this.playerX;
+    const y = worldY ?? this.playerY - 36;
     this.spawnBurstParticles(fx, x, y);
     if (label) {
-      this.spawnFloatingText(x, y - 10, label, fx);
+      this.spawnFloatingText(x, y - 16, label, fx);
     }
   }
 
   // ==================== WORLD CONSTRUCTION ====================
 
-  private buildGroundAndPond(): void {
-    this.pondTiles = [];
-
-    for (let row = 0; row < MAP_ROWS; row += 1) {
-      for (let col = 0; col < MAP_COLS; col += 1) {
-        const cx = col * TILE_SIZE + TILE_SIZE / 2;
-        const cy = row * TILE_SIZE + TILE_SIZE / 2;
-        const kind = getGroundKind(col, row);
-        const h = tileHash(col, row);
-
-        if (kind === 'water') {
-          const waterImg = this.add
-            .image(cx, cy, h % 2 === 0 ? 'tile_water_0' : 'tile_water_1')
-            .setDepth(0);
-          waterImg.setData('phase', h % 2);
-          this.pondTiles.push(waterImg);
-          continue;
-        }
-
-        if (kind === 'path') {
-          const pathKey = h % 3 === 0 ? 'tile_path_1' : 'tile_path_0';
-          this.add.image(cx, cy, pathKey).setDepth(0);
-          continue;
-        }
-
-        const grassVariant = h % 5 === 0 ? 1 : h % 7 === 0 ? 2 : 0;
-        this.add.image(cx, cy, `tile_grass_${grassVariant}`).setDepth(0);
-      }
+  private buildBackdrop(): void {
+    if (this.textures.exists('hd_map_base')) {
+      const bg = this.add.image(0, 0, 'hd_map_base').setOrigin(0, 0).setDepth(0);
+      bg.setDisplaySize(WORLD_BASE_WIDTH, WORLD_BASE_HEIGHT);
+    } else {
+      // Soft meadow fallback while image loads
+      const g = this.add.graphics().setDepth(0);
+      g.fillStyle(0x74a850, 1);
+      g.fillRect(0, 0, WORLD_BASE_WIDTH, WORLD_BASE_HEIGHT);
     }
-
-    // Soft sandy bank trim around the pond (cols 2..4, rows 10..12)
-    const bank = this.add.graphics().setDepth(1);
-    bank.lineStyle(2, 0xc9ab72, 0.85);
-    bank.strokeRoundedRect(2 * TILE_SIZE - 1, 10 * TILE_SIZE - 1, 3 * TILE_SIZE + 2, 3 * TILE_SIZE + 2, 4);
-
-    // Subtle oak diorama border around the 24×16 homestead world (visible in 1x overview on wide screens)
-    const frame = this.add.graphics().setDepth(1450);
-    frame.lineStyle(4, 0x3b2116, 1);
-    frame.strokeRect(-2, -2, WORLD_WIDTH + 4, WORLD_HEIGHT + 4);
-    frame.lineStyle(2, 0x9b5d2b, 0.9);
-    frame.strokeRect(-1, -1, WORLD_WIDTH + 2, WORLD_HEIGHT + 2);
   }
 
-  private buildFarmGrid(): void {
-    this.farmSlots = [];
+  private buildFarmPlots(): void {
+    this.plotVisuals = [];
 
     for (let id = 0; id < 12; id += 1) {
-      const { col, row } = farmTileToGrid(id);
-      const cx = col * TILE_SIZE + TILE_SIZE / 2;
-      const cy = row * TILE_SIZE + TILE_SIZE / 2;
+      const def = this.layout.plots[id]!;
+      const x = def.cx * WORLD_BASE_WIDTH;
+      const y = def.cy * WORLD_BASE_HEIGHT;
+      const w = def.w * WORLD_BASE_WIDTH;
+      const h = def.h * WORLD_BASE_HEIGHT;
+      const poly = def.polygon.map(
+        (pt) => new Phaser.Math.Vector2(pt.x * WORLD_BASE_WIDTH, pt.y * WORLD_BASE_HEIGHT),
+      );
 
-      const soil = this.add.image(cx, cy, 'tile_soil_untilled').setDepth(2);
-      const fertilizerOverlay = this.add
-        .image(cx, cy, 'tile_fertilized')
-        .setDepth(3)
-        .setVisible(false);
+      const soilGfx = this.add.graphics().setDepth(10);
+
+      const initialCropTex = this.resolveCropTexture('radish', 0);
       const crop = this.add
-        .image(cx, cy + 12, getCropTextureKey('radish', 0))
-        .setOrigin(0.5, 0.92)
-        .setDepth(cy + 8)
+        .image(x, y + h * 0.24, initialCropTex)
+        .setOrigin(0.5, 0.86)
+        .setDepth(y + 4)
         .setVisible(false);
-      const readyIcon = this.add
-        .image(cx, cy - 16, 'icon_harvest_ready')
+
+      // Ready-to-harvest golden parchment medallion with custom harvest basket icon
+      const badgeBg = this.add
+        .circle(0, 0, 14, 0xfcf2d8, 0.96)
+        .setStrokeStyle(2.5, 0x3b2116);
+      const badgeRing = this.add
+        .circle(0, 0, 17, 0xffdf6b, 0.32);
+      const badgeIconKey = this.textures.exists('hd_icon_basket')
+        ? 'hd_icon_basket'
+        : 'icon_harvest_ready';
+      const badgeIcon = this.add.image(0, 0, badgeIconKey);
+      badgeIcon.setDisplaySize(19, 19);
+
+      const readyBadge = this.add
+        .container(x, y - h * 0.48, [badgeRing, badgeBg, badgeIcon])
         .setDepth(1180)
         .setVisible(false);
 
-      this.farmSlots.push({
+      this.plotVisuals.push({
         tileId: id,
-        col,
-        row,
-        cx,
-        cy,
-        soil,
-        fertilizerOverlay,
+        x,
+        y,
+        w,
+        h,
+        poly,
+        soilGfx,
         crop,
-        readyIcon,
+        readyBadge,
+        lastVisualHash: '',
       });
     }
   }
 
-  private buildArchitectureAndProps(): void {
-    // 1. Cozy Oak Cottage (128×112 -> cols 2..5, bottom at row 5)
-    const cottageX = 2 * TILE_SIZE;
-    const cottageBottomY = 5 * TILE_SIZE;
-    this.add
-      .image(cottageX, cottageBottomY, 'prop_cottage')
-      .setOrigin(0, 1)
-      .setDepth(cottageBottomY - 4);
+  private buildClinicAlert(): void {
+    const cl = this.layout.landmarks.clinic;
+    const x = cl.x * WORLD_BASE_WIDTH;
+    const y = cl.y * WORLD_BASE_HEIGHT - 56;
 
-    this.createWorldSign(4 * TILE_SIZE, 2 * TILE_SIZE - 6, '橡木小屋 · 厨房');
-
-    // 2. Village Grocery Stall (96×80 -> cols 15..17, bottom at row 5) + Shopkeeper NPC
-    const stallX = 15 * TILE_SIZE;
-    const stallBottomY = 5 * TILE_SIZE;
-    this.add
-      .image(stallX, stallBottomY, 'prop_stall')
-      .setOrigin(0, 1)
-      .setDepth(stallBottomY - 4);
-
-    this.shopkeeperNpc = this.add
-      .image(18 * TILE_SIZE + 14, stallBottomY - 2, 'prop_npc_shopkeeper')
-      .setOrigin(0.5, 1)
-      .setDepth(stallBottomY - 1);
-
-    this.createWorldSign(16.8 * TILE_SIZE, 2 * TILE_SIZE + 8, '村庄杂货铺');
-
-    // 3. Stone Well (48×56 -> col 6, row 10)
-    const wellX = 6 * TILE_SIZE + TILE_SIZE / 2;
-    const wellBottomY = 11 * TILE_SIZE - 4;
-    this.add
-      .image(wellX, wellBottomY, 'prop_well')
-      .setOrigin(0.5, 1)
-      .setDepth(wellBottomY - 2);
-
-    // 4. Town Clinic Doctor & Notice Board Signpost (bottom-right plaza)
-    const clinicBottomY = 11 * TILE_SIZE - 2;
-    this.doctorNpc = this.add
-      .image(15 * TILE_SIZE + 16, clinicBottomY, 'prop_npc_doctor')
-      .setOrigin(0.5, 1)
-      .setDepth(clinicBottomY - 1);
-
-    this.add
-      .image(17 * TILE_SIZE + 16, clinicBottomY, 'prop_signpost')
-      .setOrigin(0.5, 1)
-      .setDepth(clinicBottomY - 1);
-
-    this.createWorldSign(16.5 * TILE_SIZE, 9 * TILE_SIZE + 4, '诊所与布告栏');
-
-    this.clinicAlertIcon = this.add
-      .text(15 * TILE_SIZE + 16, clinicBottomY - 46, '!', {
+    const pill = this.add
+      .circle(0, 0, 13, 0xd94436, 0.96)
+      .setStrokeStyle(2.5, 0x3b2116);
+    const bang = this.add
+      .text(0, 0, '!', {
         fontFamily: '"PingFang SC", "Microsoft YaHei", sans-serif',
-        fontSize: '12px',
+        fontSize: '15px',
         fontStyle: 'bold',
         color: '#fffef5',
-        backgroundColor: '#d9483b',
-        padding: { x: 4, y: 1 },
       })
-      .setOrigin(0.5)
-      .setDepth(1210)
+      .setOrigin(0.5);
+
+    this.clinicAlertBadge = this.add
+      .container(x, y, [pill, bang])
+      .setDepth(1220)
       .setVisible(false);
-
-    // 5. Garden Wooden Fences
-    for (const fence of GARDEN_FENCES) {
-      const cx = fence.col * TILE_SIZE + TILE_SIZE / 2;
-      const bottomY = (fence.row + 1) * TILE_SIZE;
-      this.add
-        .image(cx, bottomY, fence.key)
-        .setOrigin(0.5, 1)
-        .setDepth(bottomY - 3);
-    }
-
-    // 6. Wildflowers (flat ground decor)
-    for (const flower of FLOWER_PLACEMENTS) {
-      const cx = flower.col * TILE_SIZE + TILE_SIZE / 2;
-      const cy = flower.row * TILE_SIZE + TILE_SIZE / 2;
-      this.add.image(cx, cy, `prop_flower_${flower.variant}`).setDepth(1.5);
-    }
-
-    // 7. Bushes
-    for (const bush of BUSH_PLACEMENTS) {
-      const cx = bush.col * TILE_SIZE + TILE_SIZE / 2;
-      const bottomY = (bush.row + 1) * TILE_SIZE - 2;
-      this.add
-        .image(cx, bottomY, 'prop_bush')
-        .setOrigin(0.5, 1)
-        .setDepth(bottomY);
-    }
-
-    // 8. Oak Trees framing the pastoral homestead
-    for (const tree of OAK_TREES) {
-      const cx = tree.col * TILE_SIZE + TILE_SIZE / 2;
-      const bottomY = (tree.row + 1) * TILE_SIZE;
-      this.add
-        .image(cx, bottomY, 'prop_tree_oak')
-        .setOrigin(0.5, 1)
-        .setDepth(bottomY + 2);
-    }
-  }
-
-  private createWorldSign(x: number, y: number, text: string): void {
-    this.add
-      .text(x, y, text, {
-        fontFamily: '"PingFang SC", "Microsoft YaHei", sans-serif',
-        fontSize: '10px',
-        fontStyle: 'bold',
-        color: '#fff6de',
-        backgroundColor: 'rgba(59, 33, 22, 0.78)',
-        padding: { x: 5, y: 2 },
-      })
-      .setOrigin(0.5)
-      .setResolution(2)
-      .setDepth(1150);
-  }
-
-  private buildLanterns(): void {
-    this.lanternHalos = [];
-    for (const pos of LANTERN_POSTS) {
-      const x = pos.col * TILE_SIZE + TILE_SIZE / 2;
-      const bottomY = (pos.row + 1) * TILE_SIZE - 4;
-      const post = this.add.graphics().setDepth(bottomY);
-      // Warm oak post
-      post.fillStyle(0x3b2116, 1);
-      post.fillRect(x - 3, bottomY - 22, 6, 22);
-      post.fillStyle(0x8e5224, 1);
-      post.fillRect(x - 2, bottomY - 21, 4, 20);
-      // Brass lantern cap + glowing glass
-      post.fillStyle(0x3b2116, 1);
-      post.fillRect(x - 5, bottomY - 27, 10, 6);
-      post.fillStyle(0xffdc7a, 1);
-      post.fillRect(x - 3, bottomY - 25, 6, 4);
-
-      const halo = this.add
-        .circle(x, bottomY - 23, 30, 0xffc85c, 0.22)
-        .setDepth(1420)
-        .setVisible(false);
-      this.lanternHalos.push(halo);
-    }
   }
 
   private buildPlayer(): void {
-    const start = tileCenterPx(SPAWN_TILE.col, SPAWN_TILE.row);
+    this.playerX = this.layout.spawn.x * WORLD_BASE_WIDTH;
+    this.playerY = this.layout.spawn.y * WORLD_BASE_HEIGHT;
 
     this.playerShadow = this.add
-      .ellipse(start.x, start.y + 1, 18, 8, 0x26170c, 0.34)
-      .setDepth(start.y - 2);
+      .ellipse(this.playerX, this.playerY + 4, 46, 17, 0x2a180c, 0.3)
+      .setDepth(this.playerY - 4);
 
-    const initialKey = getPetTextureKey(
-      this.currentState.gender,
-      this.currentState.stage,
-      'down',
-      0,
-    );
-
+    const texKey = this.resolvePlayerTexture();
     this.player = this.add
-      .image(start.x, start.y, initialKey)
-      .setOrigin(0.5, 0.88)
-      .setDepth(start.y + 4);
+      .image(this.playerX, this.playerY, texKey)
+      .setOrigin(0.5, 0.93)
+      .setDepth(this.playerY + 8);
+    this.applyPlayerDisplaySize();
 
     this.playerSleepTag = this.add
-      .text(start.x + 12, start.y - 22, 'Zzz', {
+      .text(this.playerX + 26, this.playerY - 68, 'Zzz', {
         fontFamily: 'ui-monospace, Menlo, monospace',
-        fontSize: '10px',
+        fontSize: '14px',
         fontStyle: 'bold',
-        color: '#e8f1ff',
+        color: '#eef4ff',
         stroke: '#243054',
-        strokeThickness: 3,
+        strokeThickness: 4,
       })
       .setOrigin(0.5)
-      .setResolution(2)
-      .setDepth(1220)
-      .setVisible(false);
-
-    this.playerSickDot = this.add
-      .circle(start.x + 11, start.y - 18, 4, 0xf25c4e, 0.95)
-      .setStrokeStyle(1.5, 0x3b2116)
-      .setDepth(1220)
+      .setDepth(1230)
       .setVisible(false);
   }
 
-  private buildAmbientSkyAndFireflies(): void {
-    // Drifting clouds
-    this.clouds = [];
-    const cloudCoords = [
-      { x: 110, y: 58, scale: 1.1 },
-      { x: 390, y: 92, scale: 0.95 },
-      { x: 640, y: 46, scale: 1.15 },
-    ];
-    for (const c of cloudCoords) {
-      const cloud = this.add
-        .image(c.x, c.y, 'prop_cloud')
-        .setAlpha(0.24)
-        .setScale(c.scale)
-        .setDepth(1340);
-      this.clouds.push(cloud);
-    }
+  private buildAmbientDetails(): void {
+    // 18 sunlit golden pollen motes / evening fireflies scattered across the meadow
+    this.motes = [];
+    const seeds = [
+      [0.14, 0.35], [0.22, 0.52], [0.35, 0.44], [0.43, 0.31], [0.56, 0.28],
+      [0.64, 0.42], [0.74, 0.48], [0.85, 0.44], [0.47, 0.72], [0.62, 0.77],
+      [0.31, 0.76], [0.19, 0.78], [0.78, 0.66], [0.88, 0.62], [0.51, 0.56],
+      [0.39, 0.64], [0.69, 0.24], [0.11, 0.55],
+    ] as const;
 
-    // Fireflies / sun motes
-    this.fireflies = [];
-    const spots = [
-      { x: 110, y: 340 },
-      { x: 155, y: 375 },
-      { x: 250, y: 225 },
-      { x: 325, y: 260 },
-      { x: 380, y: 195 },
-      { x: 460, y: 245 },
-      { x: 520, y: 345 },
-      { x: 590, y: 295 },
-      { x: 210, y: 165 },
-      { x: 420, y: 370 },
-      { x: 635, y: 200 },
-      { x: 140, y: 240 },
-    ];
-    spots.forEach((s, i) => {
-      const glow = this.add
-        .circle(s.x, s.y, 7, 0xffe478, 0.25)
-        .setDepth(1430);
-      const obj = this.add
-        .rectangle(s.x, s.y, 2, 2, 0xfff8bf, 0.9)
-        .setDepth(1431);
-      this.fireflies.push({
-        obj,
+    seeds.forEach(([nx, ny], i) => {
+      const bx = nx * WORLD_BASE_WIDTH;
+      const by = ny * WORLD_BASE_HEIGHT;
+      const glow = this.add.circle(bx, by, 10, 0xffe478, 0.16).setDepth(1320);
+      const dot = this.add.circle(bx, by, 2.2, 0xfff8c7, 0.65).setDepth(1321);
+      this.motes.push({
+        dot,
         glow,
-        baseX: s.x,
-        baseY: s.y,
-        ampX: 12 + (i % 4) * 5,
-        ampY: 8 + (i % 3) * 4,
-        speed: 0.7 + (i % 5) * 0.16,
-        phase: i * 1.1,
+        baseX: bx,
+        baseY: by,
+        ampX: 16 + (i % 4) * 7,
+        ampY: 10 + (i % 3) * 6,
+        speed: 0.55 + (i % 5) * 0.14,
+        phase: i * 0.95,
       });
     });
+
+    // Warm golden glow pools for Cottage windows & Grocery Stall lantern during dusk/night
+    const lanternCoords = [
+      [0.21, 0.34, 48],
+      [0.33, 0.34, 42],
+      [0.70, 0.24, 46],
+      [0.81, 0.28, 42],
+      [0.91, 0.70, 38],
+    ] as const;
+    this.lanternPools = lanternCoords.map(([nx, ny, r]) =>
+      this.add
+        .circle(nx * WORLD_BASE_WIDTH, ny * WORLD_BASE_HEIGHT, r, 0xffca63, 0.24)
+        .setDepth(1420)
+        .setVisible(false),
+    );
   }
 
-  private buildDayLightingOverlay(): void {
+  private buildDayLighting(): void {
     this.dayTintOverlay = this.add
-      .rectangle(0, 0, WORLD_WIDTH, WORLD_HEIGHT, 0xfff5d6, 0.02)
+      .rectangle(0, 0, WORLD_BASE_WIDTH, WORLD_BASE_HEIGHT, 0xfff5d6, 0.0)
       .setOrigin(0, 0)
       .setDepth(1400);
     this.refreshDayLighting();
   }
 
   private buildInteractionGraphics(): void {
-    this.hoverOutline = this.add.graphics().setDepth(1160);
-    this.moveMarker = this.add.graphics().setDepth(1155);
+    this.hoverGfx = this.add.graphics().setDepth(1150);
+    this.moveMarker = this.add.graphics().setDepth(1145);
   }
 
   // ==================== INPUTS ====================
@@ -611,9 +513,7 @@ export class HomesteadScene extends Phaser.Scene {
         key === 'arrowright'
       ) {
         this.keyState[key] = true;
-        // Manual keyboard movement cancels click-to-walk smoothly
-        this.walkPath = [];
-        this.pendingAction = null;
+        this.walkTarget = null;
       } else if ((key === 'e' || key === ' ') && !ev.repeat) {
         ev.preventDefault();
         this.triggerNearbyAction();
@@ -669,225 +569,228 @@ export class HomesteadScene extends Phaser.Scene {
 
   private handleResize(): void {
     if (!this.cameras?.main) return;
-    this.applyCameraZoom();
+    this.applyCameraFit();
   }
 
-  private applyCameraZoom(): void {
+  private applyCameraFit(): void {
     const cam = this.cameras.main;
-    const vw = this.scale.width;
-    const vh = this.scale.height;
+    const vw = Math.max(1, this.scale.width);
+    const vh = Math.max(1, this.scale.height);
 
-    let zoom: 1 | 2;
-    if (this.preferredZoom === 'auto') {
-      zoom = vw >= 620 && vh >= 340 ? 2 : 1;
-    } else {
-      zoom = this.preferredZoom;
-    }
-
+    // Cover cleanly: exact 1:1 on all 16:9 viewports (960×540, 800×450, 1280×720), zero empty voids on 16:10 / split view
+    const zoom = Math.max(vw / WORLD_BASE_WIDTH, vh / WORLD_BASE_HEIGHT);
     cam.setZoom(zoom);
+    cam.setBounds(0, 0, WORLD_BASE_WIDTH, WORLD_BASE_HEIGHT);
 
-    // Center symmetrically on any axis where the viewport exceeds the zoomed world size
     const visibleW = vw / zoom;
     const visibleH = vh / zoom;
-    const padX = Math.max(0, (visibleW - WORLD_WIDTH) / 2);
-    const padY = Math.max(0, (visibleH - WORLD_HEIGHT) / 2);
-    cam.setBounds(-padX, -padY, WORLD_WIDTH + padX * 2, WORLD_HEIGHT + padY * 2);
-
-    const targetX =
-      visibleW >= WORLD_WIDTH
-        ? WORLD_WIDTH / 2
-        : (this.player?.x ?? WORLD_WIDTH / 2);
-    const targetY =
-      visibleH >= WORLD_HEIGHT
-        ? WORLD_HEIGHT / 2
-        : (this.player?.y ?? WORLD_HEIGHT / 2);
-    cam.centerOn(targetX, targetY);
+    const cx = visibleW >= WORLD_BASE_WIDTH - 2 ? WORLD_BASE_WIDTH / 2 : this.playerX;
+    const cy = visibleH >= WORLD_BASE_HEIGHT - 2 ? WORLD_BASE_HEIGHT / 2 : this.playerY;
+    cam.centerOn(cx, cy);
   }
 
-  // ==================== POINTER INTERACTION ====================
+  // ==================== POINTER HIT-TESTING & INTERACTION ====================
+
+  private pointInPolygon(px: number, py: number, poly: Phaser.Math.Vector2[]): boolean {
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const xi = poly[i]!.x;
+      const yi = poly[i]!.y;
+      const xj = poly[j]!.x;
+      const yj = poly[j]!.y;
+      const intersect =
+        yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi + 1e-6) + xi;
+      if (intersect) inside = !inside;
+    }
+    return inside;
+  }
+
+  private hitTestPlot(worldX: number, worldY: number): number | null {
+    // 1. Exact isometric 4-corner polygon check
+    for (const pv of this.plotVisuals) {
+      if (pv.poly.length >= 4 && this.pointInPolygon(worldX, worldY, pv.poly)) {
+        return pv.tileId;
+      }
+    }
+    // 2. Generous fallback within center ellipse for easy clicking on crop tops
+    let bestId: number | null = null;
+    let bestScore = Infinity;
+    for (const pv of this.plotVisuals) {
+      const dx = (worldX - pv.x) / (pv.w * 0.45);
+      const dy = (worldY - (pv.y - pv.h * 0.1)) / (pv.h * 0.5);
+      const d2 = dx * dx + dy * dy;
+      if (d2 <= 1.0 && d2 < bestScore) {
+        bestScore = d2;
+        bestId = pv.tileId;
+      }
+    }
+    return bestId;
+  }
+
+  private hitTestLandmark(worldX: number, worldY: number): LandmarkId | null {
+    const nx = worldX / WORLD_BASE_WIDTH;
+    const ny = worldY / WORLD_BASE_HEIGHT;
+    const ids: LandmarkId[] = ['kitchen', 'shop', 'clinic', 'well'];
+    for (const id of ids) {
+      const lm = this.layout.landmarks[id];
+      if (lm.bounds) {
+        const b = lm.bounds;
+        if (nx >= b.x && nx <= b.x + b.w && ny >= b.y && ny <= b.y + b.h) {
+          return id;
+        }
+      }
+      const lx = lm.x * WORLD_BASE_WIDTH;
+      const ly = lm.y * WORLD_BASE_HEIGHT;
+      const r = lm.radius * WORLD_BASE_WIDTH;
+      if (Phaser.Math.Distance.Between(worldX, worldY, lx, ly) <= r) {
+        return id;
+      }
+    }
+    return null;
+  }
 
   private handlePointerHover(worldX: number, worldY: number): void {
-    if (worldX < 0 || worldX >= WORLD_WIDTH || worldY < 0 || worldY >= WORLD_HEIGHT) {
-      this.clearHover();
-      return;
-    }
-    const { col, row } = pxToTile(worldX, worldY);
-    const tileId = farmTileIdAt(col, row);
-    const landmark = this.landmarkAtTile(col, row);
+    const plotId = this.hitTestPlot(worldX, worldY);
+    const lmId = plotId === null ? this.hitTestLandmark(worldX, worldY) : null;
 
-    this.hoveredFarmTileId = tileId;
-    this.hoveredLandmarkId = landmark?.id ?? null;
+    this.hoveredPlotId = plotId;
+    this.hoveredLandmarkId = lmId;
+    this.hoverGfx.clear();
 
-    this.hoverOutline.clear();
-
-    if (tileId !== null) {
-      const slot = this.farmSlots[tileId];
-      if (slot) {
-        const x = slot.col * TILE_SIZE;
-        const y = slot.row * TILE_SIZE;
-        this.hoverOutline.lineStyle(2, 0xfff5c2, 0.95);
-        this.hoverOutline.strokeRect(x + 1, y + 1, TILE_SIZE - 2, TILE_SIZE - 2);
+    if (plotId !== null) {
+      const pv = this.plotVisuals[plotId];
+      if (pv && pv.poly.length >= 4) {
+        this.hoverGfx.fillStyle(0xfff7cf, 0.18);
+        this.hoverGfx.fillPoints(pv.poly, true);
+        this.hoverGfx.lineStyle(3, 0xfff5c0, 0.94);
+        this.hoverGfx.strokePoints(pv.poly, true, true);
       }
       this.input.setDefaultCursor('pointer');
-    } else if (landmark) {
-      const x = landmark.clickMinCol * TILE_SIZE;
-      const y = landmark.clickMinRow * TILE_SIZE;
-      const w = (landmark.clickMaxCol - landmark.clickMinCol + 1) * TILE_SIZE;
-      const h = (landmark.clickMaxRow - landmark.clickMinRow + 1) * TILE_SIZE;
-      this.hoverOutline.lineStyle(2, 0xffe49e, 0.72);
-      this.hoverOutline.strokeRoundedRect(x + 2, y + 2, w - 4, h - 4, 4);
+    } else if (lmId !== null) {
+      const lm = this.layout.landmarks[lmId];
+      const lx = lm.standX * WORLD_BASE_WIDTH;
+      const ly = lm.standY * WORLD_BASE_HEIGHT;
+      this.hoverGfx.lineStyle(2.5, 0xffe8a3, 0.78);
+      this.hoverGfx.strokeEllipse(lx, ly, 62, 26);
       this.input.setDefaultCursor('pointer');
     } else {
-      this.input.setDefaultCursor('default');
+      const distPlayer = Phaser.Math.Distance.Between(
+        worldX,
+        worldY,
+        this.playerX,
+        this.playerY - 36,
+      );
+      this.input.setDefaultCursor(distPlayer <= 40 ? 'pointer' : 'default');
     }
   }
 
   private clearHover(): void {
-    this.hoveredFarmTileId = null;
+    this.hoveredPlotId = null;
     this.hoveredLandmarkId = null;
-    this.hoverOutline?.clear();
+    this.hoverGfx?.clear();
     this.input?.setDefaultCursor('default');
   }
 
   private handleWorldClick(worldX: number, worldY: number): void {
-    if (worldX < 0 || worldX >= WORLD_WIDTH || worldY < 0 || worldY >= WORLD_HEIGHT) {
+    if (
+      worldX < 0 ||
+      worldX > WORLD_BASE_WIDTH ||
+      worldY < 0 ||
+      worldY > WORLD_BASE_HEIGHT
+    ) {
       return;
     }
+
     // 1. Direct click on the Acorn Sprite -> Pet / Warm Egg!
-    const distToPlayer = Phaser.Math.Distance.Between(
-      worldX,
-      worldY,
-      this.player.x,
-      this.player.y - 10,
-    );
-    if (distToPlayer <= 20) {
-      const result = this.bridge.onPetSelfClick();
+    if (
+      Phaser.Math.Distance.Between(worldX, worldY, this.playerX, this.playerY - 30) <= 36
+    ) {
+      const fb = this.bridge.onPetSelfClick();
       this.playPlayerHop();
       this.spawnWorldEffect(
-        result.fx ?? 'heart',
-        this.player.x,
-        this.player.y - 22,
-        result.floatingText,
+        fb.fx ?? 'heart',
+        this.playerX,
+        this.playerY - 62,
+        fb.floatingText,
       );
       return;
     }
 
-    const { col, row } = pxToTile(worldX, worldY);
-
-    // 2. Clicked a Farm Tile (0..11)
-    const tileId = farmTileIdAt(col, row);
-    if (tileId !== null) {
-      const center = tileCenterPx(col, row);
-      const dist = Phaser.Math.Distance.Between(
-        this.player.x,
-        this.player.y,
-        center.x,
-        center.y,
-      );
-
-      if (dist <= 58) {
-        this.faceTowards(center.x, center.y);
-        this.executeFarmTile(tileId);
+    // 2. Clicked a Farm Plot (0..11)
+    const plotId = this.hitTestPlot(worldX, worldY);
+    if (plotId !== null) {
+      const pv = this.plotVisuals[plotId]!;
+      const dist = Phaser.Math.Distance.Between(this.playerX, this.playerY, pv.x, pv.y);
+      if (dist <= 110) {
+        this.faceTowards(pv.x);
+        this.executeFarmPlot(plotId);
       } else {
-        this.walkToTile({ col, row }, {
-          kind: 'farm',
-          tileId,
-          targetX: center.x,
-          targetY: center.y,
-        });
+        this.walkTarget = {
+          x: pv.x,
+          y: pv.y + 6,
+          arrivalKind: 'farm',
+          tileId: plotId,
+          interactDist: 86,
+        };
       }
       return;
     }
 
-    // 3. Clicked a Landmark (Cottage, Stall/Shopkeeper, Clinic/Board, Well)
-    const landmark = this.landmarkAtTile(col, row);
-    if (landmark) {
-      const anchorX = landmark.anchorCol * TILE_SIZE + TILE_SIZE / 2;
-      const anchorY = landmark.anchorRow * TILE_SIZE + TILE_SIZE / 2;
-      const dist = Phaser.Math.Distance.Between(
-        this.player.x,
-        this.player.y,
-        anchorX,
-        anchorY,
-      );
-
-      if (dist <= landmark.interactRadiusPx + 12) {
-        this.faceTowards(anchorX, anchorY);
-        this.executeLandmark(landmark.id);
+    // 3. Clicked a Landmark (Cottage, Shop Stall, Clinic Board, Stone Well)
+    const lmId = this.hitTestLandmark(worldX, worldY);
+    if (lmId !== null) {
+      const lm = this.layout.landmarks[lmId];
+      const standX = lm.standX * WORLD_BASE_WIDTH;
+      const standY = lm.standY * WORLD_BASE_HEIGHT;
+      const dist = Phaser.Math.Distance.Between(this.playerX, this.playerY, standX, standY);
+      if (dist <= 105) {
+        this.faceTowards(lm.x * WORLD_BASE_WIDTH);
+        this.executeLandmark(lmId);
       } else {
-        const stand = { col: landmark.standCol, row: landmark.standRow };
-        const standPx = tileCenterPx(stand.col, stand.row);
-        this.walkToTile(stand, {
-          kind: 'landmark',
-          landmarkId: landmark.id,
-          targetX: standPx.x,
-          targetY: standPx.y,
-        });
+        this.walkTarget = {
+          x: standX,
+          y: standY,
+          arrivalKind: 'landmark',
+          landmarkId: lmId,
+          interactDist: 44,
+        };
       }
       return;
     }
 
-    // 4. Clicked normal walkable ground -> smooth BFS click-to-walk!
-    this.walkToTile({ col, row }, null);
-    this.showClickRipple(worldX, worldY);
-  }
-
-  private walkToTile(goal: GridPoint, arrival: PendingArrivalAction | null): void {
-    const start = pxToTile(this.player.x, this.player.y);
-    if (start.col === goal.col && start.row === goal.row) {
-      this.walkPath = [];
-      this.pendingAction = null;
-      if (arrival) {
-        this.completePendingAction(arrival);
-      }
-      return;
-    }
-
-    const path = findGridPath(this.collisionGrid, start, goal);
-    if (path.length === 0) {
-      if (arrival) {
-        // Fallback if already adjacent
-        this.completePendingAction(arrival);
-      }
-      return;
-    }
-    this.walkPath = path;
-    this.pendingAction = arrival;
+    // 4. Clicked open ground -> smooth click-to-walk!
+    const clamped = this.clampToWalkable(worldX, worldY);
+    this.walkTarget = {
+      x: clamped.x,
+      y: clamped.y,
+      arrivalKind: 'none',
+      interactDist: 10,
+    };
+    this.showClickRipple(clamped.x, clamped.y);
   }
 
   private showClickRipple(x: number, y: number): void {
-    this.moveMarkerTimer = 0.45;
+    this.moveMarkerTimer = 0.48;
     this.moveMarker.clear();
-    this.moveMarker.lineStyle(2, 0xfff3be, 0.9);
-    this.moveMarker.strokeCircle(x, y, 7);
     this.moveMarker.setData('x', x);
     this.moveMarker.setData('y', y);
   }
 
-  private completePendingAction(action: PendingArrivalAction): void {
-    if (action.kind === 'farm' && action.tileId !== undefined) {
-      this.faceTowards(action.targetX, action.targetY);
-      this.executeFarmTile(action.tileId);
-    } else if (action.kind === 'landmark' && action.landmarkId) {
-      this.executeLandmark(action.landmarkId);
-    }
-  }
-
-  private executeFarmTile(tileId: number): void {
-    const slot = this.farmSlots[tileId];
-    const feedback = this.bridge.onFarmInteract(tileId);
+  private executeFarmPlot(tileId: number): void {
+    const pv = this.plotVisuals[tileId];
+    const fb = this.bridge.onFarmInteract(tileId);
     this.playPlayerHop();
 
-    if (slot) {
-      if (feedback.fx) {
-        this.spawnBurstParticles(feedback.fx, slot.cx, slot.cy - 4);
+    if (pv) {
+      if (fb.fx) {
+        this.spawnBurstParticles(fb.fx, pv.x, pv.y - 6);
       }
-      if (feedback.floatingText) {
+      if (fb.floatingText) {
         this.spawnFloatingText(
-          slot.cx,
-          slot.cy - 18,
-          feedback.floatingText,
-          feedback.ok ? feedback.fx ?? 'sparkle' : 'till',
+          pv.x,
+          pv.y - 28,
+          fb.floatingText,
+          fb.ok ? (fb.fx ?? 'sparkle') : 'till',
         );
       }
     }
@@ -895,17 +798,19 @@ export class HomesteadScene extends Phaser.Scene {
 
   private executeLandmark(landmarkId: LandmarkId): void {
     if (landmarkId === 'well') {
-      const wellX = 6 * TILE_SIZE + TILE_SIZE / 2;
-      const wellY = 10 * TILE_SIZE + 8;
-      this.spawnBurstParticles('water', wellX, wellY);
-      this.spawnFloatingText(wellX, wellY - 16, '打满清甜井水!', 'water');
+      const lm = this.layout.landmarks.well;
+      const wx = lm.x * WORLD_BASE_WIDTH;
+      const wy = lm.y * WORLD_BASE_HEIGHT;
+      this.spawnBurstParticles('water', wx, wy - 10);
+      this.spawnFloatingText(wx, wy - 36, '打满清甜井水!', 'water');
     }
     this.bridge.onLandmarkInteract(landmarkId);
   }
 
-  // ==================== UPDATE LOOP (60fps) ====================
+  // ==================== 60FPS UPDATE LOOP ====================
 
   update(_time: number, delta: number): void {
+    if (!this.sceneReady) return;
     const dt = Math.min(delta / 1000, 0.05);
     this.elapsedSec += dt;
 
@@ -936,57 +841,54 @@ export class HomesteadScene extends Phaser.Scene {
 
     if (vx !== 0 || vy !== 0) {
       const len = Math.hypot(vx, vy);
-      vx = (vx / len) * this.moveSpeed;
-      vy = (vy / len) * this.moveSpeed;
-      this.updateFacingFromVector(vx, vy);
-      this.moveWithCollision(vx * dt, vy * dt);
+      const stepX = (vx / len) * this.moveSpeed * dt;
+      const stepY = (vy / len) * this.moveSpeed * dt;
+      if (vx < 0) this.facingLeft = true;
+      else if (vx > 0) this.facingLeft = false;
+      this.movePlayerSlide(stepX, stepY);
       this.isMoving = true;
       return;
     }
 
-    // Click-to-walk BFS path follower
-    if (this.walkPath.length > 0) {
-      // Stop slightly early if approaching a farm tile target and already comfortably in reach
-      if (this.pendingAction?.kind === 'farm') {
-        const distToFarm = Phaser.Math.Distance.Between(
-          this.player.x,
-          this.player.y,
-          this.pendingAction.targetX,
-          this.pendingAction.targetY,
-        );
-        if (distToFarm <= 44) {
-          const action = this.pendingAction;
-          this.walkPath = [];
-          this.pendingAction = null;
-          this.isMoving = false;
-          this.completePendingAction(action);
-          return;
-        }
-      }
-
-      const nextNode = this.walkPath[0]!;
-      const target = tileCenterPx(nextNode.col, nextNode.row);
-      const dx = target.x - this.player.x;
-      const dy = target.y - this.player.y;
+    if (this.walkTarget) {
+      const dx = this.walkTarget.x - this.playerX;
+      const dy = this.walkTarget.y - this.playerY;
       const dist = Math.hypot(dx, dy);
-      const step = this.moveSpeed * dt;
 
-      if (dist <= step + 2) {
-        this.player.setPosition(target.x, target.y);
-        this.walkPath.shift();
-        if (this.walkPath.length === 0 && this.pendingAction) {
-          const action = this.pendingAction;
-          this.pendingAction = null;
-          this.completePendingAction(action);
+      if (dist <= this.walkTarget.interactDist) {
+        const arrived = this.walkTarget;
+        this.walkTarget = null;
+        this.isMoving = false;
+        if (arrived.arrivalKind === 'farm' && arrived.tileId !== undefined) {
+          this.faceTowards(arrived.x);
+          this.executeFarmPlot(arrived.tileId);
+        } else if (arrived.arrivalKind === 'landmark' && arrived.landmarkId) {
+          const lm = this.layout.landmarks[arrived.landmarkId];
+          this.faceTowards(lm.x * WORLD_BASE_WIDTH);
+          this.executeLandmark(arrived.landmarkId);
         }
-      } else {
-        const mx = (dx / dist) * step;
-        const my = (dy / dist) * step;
-        this.updateFacingFromVector(dx, dy);
-        this.player.setPosition(this.player.x + mx, this.player.y + my);
+        return;
       }
 
-      this.syncPlayerAccessories();
+      const step = Math.min(dist, this.moveSpeed * dt);
+      const mx = (dx / dist) * step;
+      const my = (dy / dist) * step;
+      if (Math.abs(dx) > 4) {
+        this.facingLeft = dx < 0;
+      }
+
+      const prevX = this.playerX;
+      const prevY = this.playerY;
+      this.movePlayerSlide(mx, my);
+
+      // Gentle obstacle detour if stuck against a solid landmark
+      const moved = Math.hypot(this.playerX - prevX, this.playerY - prevY);
+      if (moved < step * 0.25) {
+        const perpX = (-dy / dist) * step;
+        const perpY = (dx / dist) * step;
+        this.movePlayerSlide(perpX, perpY);
+      }
+
       this.isMoving = true;
       return;
     }
@@ -994,263 +896,346 @@ export class HomesteadScene extends Phaser.Scene {
     this.isMoving = false;
   }
 
-  private moveWithCollision(dx: number, dy: number): void {
-    const radius = 8;
-
-    if (dx !== 0) {
-      const nextX = Phaser.Math.Clamp(
-        this.player.x + dx,
-        TILE_SIZE + radius,
-        WORLD_WIDTH - TILE_SIZE - radius,
-      );
-      if (!this.collidesAt(nextX, this.player.y, radius)) {
-        this.player.x = nextX;
-      }
-    }
-
-    if (dy !== 0) {
-      const nextY = Phaser.Math.Clamp(
-        this.player.y + dy,
-        TILE_SIZE + radius,
-        WORLD_HEIGHT - TILE_SIZE - radius,
-      );
-      if (!this.collidesAt(this.player.x, nextY, radius)) {
-        this.player.y = nextY;
-      }
-    }
-
-    this.syncPlayerAccessories();
+  private clampToWalkable(x: number, y: number): { x: number; y: number } {
+    const wb = this.layout.walkBounds;
+    return {
+      x: Phaser.Math.Clamp(x, wb.minX * WORLD_BASE_WIDTH, wb.maxX * WORLD_BASE_WIDTH),
+      y: Phaser.Math.Clamp(y, wb.minY * WORLD_BASE_HEIGHT, wb.maxY * WORLD_BASE_HEIGHT),
+    };
   }
 
-  private collidesAt(x: number, y: number, radius: number): boolean {
-    const samplePoints = [
-      { x: x - radius, y: y - 4 },
-      { x: x + radius, y: y - 4 },
-      { x: x - radius, y: y + 5 },
-      { x: x + radius, y: y + 5 },
-    ];
-    for (const pt of samplePoints) {
-      const { col, row } = pxToTile(pt.x, pt.y);
-      if (this.collisionGrid[row]?.[col]) {
-        return true;
+  private hitsObstacle(x: number, y: number): boolean {
+    const nx = x / WORLD_BASE_WIDTH;
+    const ny = y / WORLD_BASE_HEIGHT;
+    for (const ob of this.layout.obstacles) {
+      if (ob.shape === 'rect') {
+        if (nx >= ob.x && nx <= ob.x + ob.w && ny >= ob.y && ny <= ob.y + ob.h) {
+          return true;
+        }
+      } else if (ob.shape === 'ellipse') {
+        const dx = (nx - ob.cx) / ob.rx;
+        const dy = (ny - ob.cy) / ob.ry;
+        if (dx * dx + dy * dy < 1) {
+          return true;
+        }
+      } else {
+        const dx = nx - ob.cx;
+        const dy = (ny - ob.cy) * (WORLD_BASE_HEIGHT / WORLD_BASE_WIDTH);
+        if (dx * dx + dy * dy < ob.r * ob.r) {
+          return true;
+        }
       }
     }
     return false;
   }
 
-  private syncPlayerAccessories(): void {
-    this.player.setDepth(this.player.y + 4);
-    this.playerShadow.setPosition(this.player.x, this.player.y + 1);
-    this.playerShadow.setDepth(this.player.y - 2);
-    this.playerSleepTag.setPosition(
-      this.player.x + 12,
-      this.player.y - 24 + Math.sin(this.elapsedSec * 2.5) * 2,
-    );
-    this.playerSickDot.setPosition(this.player.x + 11, this.player.y - 20);
-  }
-
-  private updateFacingFromVector(vx: number, vy: number): void {
-    if (Math.abs(vx) > Math.abs(vy)) {
-      this.playerDir = vx < 0 ? 'left' : 'right';
-    } else if (vy !== 0) {
-      this.playerDir = vy < 0 ? 'up' : 'down';
+  private movePlayerSlide(dx: number, dy: number): void {
+    const tryX = this.clampToWalkable(this.playerX + dx, this.playerY);
+    if (!this.hitsObstacle(tryX.x, tryX.y)) {
+      this.playerX = tryX.x;
+    }
+    const tryY = this.clampToWalkable(this.playerX, this.playerY + dy);
+    if (!this.hitsObstacle(tryY.x, tryY.y)) {
+      this.playerY = tryY.y;
     }
   }
 
-  private faceTowards(targetX: number, targetY: number): void {
-    this.updateFacingFromVector(targetX - this.player.x, targetY - this.player.y);
-    this.refreshPlayerTexture();
+  private faceTowards(targetX: number): void {
+    if (Math.abs(targetX - this.playerX) > 4) {
+      this.facingLeft = targetX < this.playerX;
+    }
   }
 
   private playPlayerHop(): void {
-    this.tweens.killTweensOf(this.player);
-    this.player.setScale(1, 1);
+    this.tweens.killTweensOf(this);
+    this.hopOffset = 0;
     this.tweens.add({
-      targets: this.player,
-      scaleX: 1.08,
-      scaleY: 0.92,
-      duration: 75,
+      targets: this,
+      hopOffset: 12,
+      duration: 95,
       yoyo: true,
       ease: 'Quad.easeOut',
     });
   }
 
-  // ==================== VISUAL SYNC & AMBIENT ====================
+  // ==================== VISUAL SYNC & LIVING ANIMATIONS ====================
 
   private updateAnimations(dt: number): void {
-    // Player walk frame stepping
+    // 1. Acorn Sprite silky waddle / idle breathing animation
+    this.refreshPlayerTextureIfNeeded();
+    this.player.setFlipX(this.facingLeft);
+
     if (this.isMoving) {
-      this.walkAnimTimer += dt;
-      if (this.walkAnimTimer >= 0.14) {
-        this.walkAnimTimer = 0;
-        this.walkFrame = this.walkFrame === 1 ? 2 : 1;
-        this.refreshPlayerTexture();
-      }
-    } else if (this.walkFrame !== 0) {
-      this.walkFrame = 0;
-      this.walkAnimTimer = 0;
-      this.refreshPlayerTexture();
+      this.walkPhase += dt * 12;
+      const waddleHop = Math.abs(Math.sin(this.walkPhase)) * 5.5;
+      const wobbleRot = Math.sin(this.walkPhase) * 0.075;
+      this.player.setPosition(this.playerX, this.playerY - waddleHop - this.hopOffset);
+      this.player.setRotation(wobbleRot);
+      this.playerShadow.setScale(1 - waddleHop * 0.025, 1 - waddleHop * 0.02);
+    } else {
+      this.walkPhase = 0;
+      const breath = Math.sin(this.elapsedSec * 2.8);
+      this.player.setPosition(this.playerX, this.playerY - this.hopOffset);
+      this.player.setRotation(0);
+      this.applyPlayerDisplaySize(1 - breath * 0.014, 1 + breath * 0.022);
+      this.playerShadow.setScale(1, 1);
     }
 
-    // Pond water shimmer
-    this.pondAnimTimer += dt;
-    if (this.pondAnimTimer >= 0.65) {
-      this.pondAnimTimer = 0;
-      this.pondFrame = this.pondFrame === 0 ? 1 : 0;
-      for (const tile of this.pondTiles) {
-        const phase = (tile.getData('phase') as number) ?? 0;
-        const frame = (this.pondFrame + phase) % 2;
-        tile.setTexture(frame === 0 ? 'tile_water_0' : 'tile_water_1');
-      }
-    }
+    this.player.setDepth(this.playerY + 8);
+    this.playerShadow.setPosition(this.playerX, this.playerY + 3);
+    this.playerShadow.setDepth(this.playerY - 4);
 
-    // Ready-to-harvest bobbing icons & fertilizer sparkle
-    const bob = Math.sin(this.elapsedSec * 4.2) * 3;
-    const sparkleAlpha = 0.55 + Math.sin(this.elapsedSec * 3.4) * 0.35;
-    for (const slot of this.farmSlots) {
-      if (slot.readyIcon.visible) {
-        slot.readyIcon.setY(slot.cy - 17 + bob);
-      }
-      if (slot.fertilizerOverlay.visible) {
-        slot.fertilizerOverlay.setAlpha(sparkleAlpha);
+    // 2. Sleep Zzz indicator
+    const isSleeping = this.currentState.activity === 'sleep' && !this.isMoving;
+    this.playerSleepTag.setVisible(isSleeping);
+    if (isSleeping) {
+      this.playerSleepTag.setPosition(
+        this.playerX + 28,
+        this.playerY - 68 + Math.sin(this.elapsedSec * 2.4) * 3,
+      );
+      this.sleepZTimer += dt;
+      if (this.sleepZTimer >= 2.2) {
+        this.sleepZTimer = 0;
+        this.spawnFloatingText(this.playerX + 24, this.playerY - 72, 'Zzz', 'water');
       }
     }
 
-    // Friendly NPC idle breathing bob
-    const npcBob = Math.sin(this.elapsedSec * 2.2) * 1.2;
-    this.shopkeeperNpc.setY(5 * TILE_SIZE - 2 + npcBob);
-    this.doctorNpc.setY(11 * TILE_SIZE - 2 - npcBob);
-
-    if (this.clinicAlertIcon.visible) {
-      this.clinicAlertIcon.setY(11 * TILE_SIZE - 46 + Math.sin(this.elapsedSec * 5) * 3);
+    // 3. Gentle wind sway on crops + bobbing harvest badges
+    const bob = Math.sin(this.elapsedSec * 4.1) * 4;
+    for (const pv of this.plotVisuals) {
+      if (pv.crop.visible) {
+        pv.crop.setRotation(Math.sin(this.elapsedSec * 2.1 + pv.tileId * 0.7) * 0.032);
+      }
+      if (pv.readyBadge.visible) {
+        pv.readyBadge.setY(pv.y - pv.h * 0.46 + bob);
+      }
     }
 
-    // Click destination ring fade
+    // 4. Clinic alert bounce
+    if (this.clinicAlertBadge.visible) {
+      const cl = this.layout.landmarks.clinic;
+      this.clinicAlertBadge.setY(
+        cl.y * WORLD_BASE_HEIGHT - 56 + Math.sin(this.elapsedSec * 5) * 4,
+      );
+    }
+
+    // 5. Click-to-walk destination ring
     if (this.moveMarkerTimer > 0) {
       this.moveMarkerTimer = Math.max(0, this.moveMarkerTimer - dt);
-      const t = 1 - this.moveMarkerTimer / 0.45;
+      const t = 1 - this.moveMarkerTimer / 0.48;
       const mx = (this.moveMarker.getData('x') as number) ?? 0;
       const my = (this.moveMarker.getData('y') as number) ?? 0;
       this.moveMarker.clear();
       if (this.moveMarkerTimer > 0) {
-        this.moveMarker.lineStyle(2, 0xfff3be, 1 - t);
-        this.moveMarker.strokeCircle(mx, my, 5 + t * 8);
+        this.moveMarker.lineStyle(2.5, 0xfff3be, (1 - t) * 0.9);
+        this.moveMarker.strokeEllipse(mx, my, 14 + t * 24, 8 + t * 14);
       }
     }
-
-    // Sleep Zzz & Sick pulse
-    this.playerSleepTag.setVisible(this.currentState.activity === 'sleep');
-    this.playerSickDot.setVisible(this.currentState.activity === 'sick');
-    if (this.currentState.activity === 'sleep') {
-      this.sleepZTimer += dt;
-      if (this.sleepZTimer >= 1.8) {
-        this.sleepZTimer = 0;
-        this.spawnFloatingText(this.player.x + 10, this.player.y - 24, 'Zzz', 'water');
-      }
-    }
-
-    this.syncPlayerAccessories();
   }
 
   private updateAmbientEffects(dt: number): void {
-    // Drifting clouds
-    for (let i = 0; i < this.clouds.length; i += 1) {
-      const cloud = this.clouds[i]!;
-      cloud.x += (6 + i * 2.2) * dt;
-      if (cloud.x > WORLD_WIDTH + 64) {
-        cloud.x = -64;
-      }
-    }
-
-    // Cottage chimney warm smoke puffs
+    // 1. Cozy oak cottage chimney smoke
     this.chimneyTimer += dt;
-    if (this.chimneyTimer >= 1.35) {
+    if (this.chimneyTimer >= 1.15) {
       this.chimneyTimer = 0;
-      const smokeX = 2 * TILE_SIZE + 98;
-      const smokeY = 5 * TILE_SIZE - 102;
-      const puff = this.add
-        .rectangle(smokeX, smokeY, 5, 5, 0xfff8eb, 0.55)
-        .setDepth(1320);
+      const sx = this.layout.chimneyTip.x * WORLD_BASE_WIDTH;
+      const sy = this.layout.chimneyTip.y * WORLD_BASE_HEIGHT;
+      const puff = this.add.circle(sx, sy, 7, 0xfff9ee, 0.42).setDepth(1310);
       this.tweens.add({
         targets: puff,
-        x: smokeX + Phaser.Math.Between(6, 16),
-        y: smokeY - Phaser.Math.Between(22, 34),
-        scaleX: 1.8,
-        scaleY: 1.8,
+        x: sx + Phaser.Math.Between(18, 42),
+        y: sy - Phaser.Math.Between(36, 58),
+        scale: 2.3,
         alpha: 0,
-        duration: 1900,
+        duration: 2400,
         ease: 'Sine.easeOut',
         onComplete: () => puff.destroy(),
       });
     }
 
-    // Fireflies (glowing at dusk/night) or subtle sunlit pollen motes (day)
+    // 2. Lily-pad pond gentle shimmer ripples
+    this.pondRippleTimer += dt;
+    if (this.pondRippleTimer >= 1.55) {
+      this.pondRippleTimer = 0;
+      const pc = this.layout.pondCenter;
+      const rx =
+        (pc.x + Phaser.Math.FloatBetween(-pc.rx * 0.45, pc.rx * 0.45)) * WORLD_BASE_WIDTH;
+      const ry =
+        (pc.y + Phaser.Math.FloatBetween(-pc.ry * 0.35, pc.ry * 0.35)) * WORLD_BASE_HEIGHT;
+      const ring = this.add
+        .ellipse(rx, ry, 10, 5, 0xffffff, 0)
+        .setStrokeStyle(1.5, 0xd8f5ff, 0.55)
+        .setDepth(12);
+      this.tweens.add({
+        targets: ring,
+        scaleX: 2.8,
+        scaleY: 2.4,
+        alpha: 0,
+        duration: 1450,
+        ease: 'Sine.easeOut',
+        onComplete: () => ring.destroy(),
+      });
+    }
+
+    // 3. Sunlit golden pollen motes (day) / glowing fireflies (evening & night)
     const phase = getDayPhaseVisual();
-    for (const f of this.fireflies) {
-      const t = this.elapsedSec * f.speed + f.phase;
-      const x = f.baseX + Math.sin(t) * f.ampX;
-      const y = f.baseY + Math.cos(t * 0.85) * f.ampY;
-      const pulse = 0.35 + (Math.sin(t * 2.4) + 1) * 0.32;
-      f.obj.setPosition(x, y);
-      f.glow.setPosition(x, y);
+    for (const m of this.motes) {
+      const t = this.elapsedSec * m.speed + m.phase;
+      const x = m.baseX + Math.sin(t) * m.ampX;
+      const y = m.baseY + Math.cos(t * 0.85) * m.ampY;
+      const pulse = 0.32 + (Math.sin(t * 2.2) + 1) * 0.34;
+      m.dot.setPosition(x, y);
+      m.glow.setPosition(x, y);
       if (phase.firefliesActive) {
-        f.obj.setFillStyle(0xfff6a8, pulse);
-        f.glow.setVisible(true);
-        f.glow.setAlpha(pulse * 0.35);
+        m.dot.setFillStyle(0xfff59e, pulse);
+        m.glow.setVisible(true);
+        m.glow.setAlpha(pulse * 0.35);
       } else {
-        f.obj.setFillStyle(0xfffdf0, pulse * 0.35);
-        f.glow.setVisible(false);
+        m.dot.setFillStyle(0xfffbe3, pulse * 0.52);
+        m.glow.setVisible(true);
+        m.glow.setAlpha(pulse * 0.14);
       }
     }
   }
 
   private refreshDayLighting(): void {
     const visual = getDayPhaseVisual();
-    this.dayTintOverlay.setFillStyle(visual.overlayColor, visual.overlayAlpha);
-    for (const halo of this.lanternHalos) {
-      halo.setVisible(visual.lanternsLit);
+    const alpha =
+      visual.phase === 'day'
+        ? 0.0
+        : visual.phase === 'morning'
+          ? 0.08
+          : visual.phase === 'evening'
+            ? 0.16
+            : 0.25;
+    this.dayTintOverlay.setFillStyle(visual.overlayColor, alpha);
+    for (const pool of this.lanternPools) {
+      pool.setVisible(visual.lanternsLit);
     }
   }
 
-  private refreshFarmTiles(): void {
+  private refreshFarmPlots(): void {
     const tiles = this.currentState.farm;
-    for (const slot of this.farmSlots) {
-      const tile = tiles[slot.tileId];
+    for (const pv of this.plotVisuals) {
+      const tile = tiles[pv.tileId];
       if (!tile) continue;
 
-      if (!tile.tilled) {
-        slot.soil.setTexture('tile_soil_untilled');
-      } else if (tile.watered) {
-        slot.soil.setTexture('tile_soil_watered');
-      } else {
-        slot.soil.setTexture('tile_soil_tilled');
+      const hash = `${tile.tilled ? 1 : 0}:${tile.watered ? 1 : 0}:${tile.fertilized ? 1 : 0}:${
+        tile.cropId ?? ''
+      }:${getCropVisualStage(tile)}:${tile.ready ? 1 : 0}`;
+      if (hash === pv.lastVisualHash) continue;
+      pv.lastVisualHash = hash;
+
+      // Redraw exact isometric diamond soil overlay aligned to the painted dirt bed
+      pv.soilGfx.clear();
+      if (tile.tilled && pv.poly.length >= 4) {
+        const shrunk = pv.poly.map(
+          (pt) =>
+            new Phaser.Math.Vector2(
+              pv.x + (pt.x - pv.x) * 0.84,
+              pv.y + (pt.y - pv.y) * 0.84,
+            ),
+        );
+        const fill = tile.watered ? 0x351b0c : 0x693d1d;
+        const alpha = tile.watered ? 0.54 : 0.34;
+        pv.soilGfx.fillStyle(fill, alpha);
+        pv.soilGfx.fillPoints(shrunk, true);
+
+        // Parallel isometric furrow ridges aligned cleanly along edge top -> right
+        const top = shrunk[0]!;
+        const right = shrunk[1]!;
+        const bottom = shrunk[2]!;
+        const left = shrunk[3]!;
+        pv.soilGfx.lineStyle(2, tile.watered ? 0x220f05 : 0x4b2810, 0.44);
+        for (const t of [0.25, 0.5, 0.75]) {
+          const sx = Phaser.Math.Linear(top.x, left.x, t);
+          const sy = Phaser.Math.Linear(top.y, left.y, t);
+          const ex = Phaser.Math.Linear(right.x, bottom.x, t);
+          const ey = Phaser.Math.Linear(right.y, bottom.y, t);
+          pv.soilGfx.beginPath();
+          pv.soilGfx.moveTo(
+            Phaser.Math.Linear(sx, ex, 0.14),
+            Phaser.Math.Linear(sy, ey, 0.14),
+          );
+          pv.soilGfx.lineTo(
+            Phaser.Math.Linear(sx, ex, 0.86),
+            Phaser.Math.Linear(sy, ey, 0.86),
+          );
+          pv.soilGfx.strokePath();
+        }
       }
 
-      slot.fertilizerOverlay.setVisible(tile.tilled && tile.fertilized);
+      if (tile.tilled && tile.fertilized) {
+        pv.soilGfx.fillStyle(0xffeb7a, 0.9);
+        pv.soilGfx.fillCircle(pv.x - pv.w * 0.18, pv.y - pv.h * 0.06, 2.8);
+        pv.soilGfx.fillCircle(pv.x + pv.w * 0.2, pv.y + pv.h * 0.1, 2.5);
+        pv.soilGfx.fillCircle(pv.x + pv.w * 0.03, pv.y - pv.h * 0.16, 2.3);
+      }
 
+      // Lush HD crop sprite (natural stage 0..3 growth scale is baked into 128×128 bottom-aligned PNGs!)
       if (tile.cropId) {
-        const cropStage = getCropVisualStage(tile);
-        slot.crop.setTexture(getCropTextureKey(tile.cropId, cropStage));
-        slot.crop.setVisible(true);
-        slot.readyIcon.setVisible(tile.ready);
+        const stage = getCropVisualStage(tile);
+        const texKey = this.resolveCropTexture(tile.cropId, stage);
+        pv.crop.setTexture(texKey);
+        const isHd = texKey.startsWith('hd_crop_');
+        const targetSize = isHd ? 82 : 52 + stage * 8;
+        pv.crop.setDisplaySize(targetSize, targetSize);
+        pv.crop.setVisible(true);
+        pv.readyBadge.setVisible(tile.ready);
       } else {
-        slot.crop.setVisible(false);
-        slot.readyIcon.setVisible(false);
+        pv.crop.setVisible(false);
+        pv.readyBadge.setVisible(false);
       }
     }
   }
 
-  private refreshPlayerTexture(): void {
-    if (!this.player) return;
-    const key = getPetTextureKey(
-      this.currentState.gender,
-      this.currentState.stage,
-      this.playerDir,
-      this.walkFrame,
-    );
-    if (this.textures.exists(key)) {
-      this.player.setTexture(key);
+  private resolveCropTexture(cropId: CropId, stage: 0 | 1 | 2 | 3): string {
+    const hdKey = getHdCropKey(cropId, stage);
+    if (this.textures.exists(hdKey)) return hdKey;
+    return getCropTextureKey(cropId, stage);
+  }
+
+  private resolvePlayerTexture(): string {
+    if (!this.isMoving && this.currentState.stage !== 'egg') {
+      if (this.currentState.activity === 'sleep' && this.textures.exists('hd_pet_state_sleep')) {
+        return 'hd_pet_state_sleep';
+      }
+      if (this.currentState.activity === 'sick' && this.textures.exists('hd_pet_state_sick')) {
+        return 'hd_pet_state_sick';
+      }
     }
+    const stageKey = getHdPetKey(this.currentState.gender, this.currentState.stage);
+    if (this.textures.exists(stageKey)) return stageKey;
+    return getPetTextureKey(this.currentState.gender, this.currentState.stage, 'down', 0);
+  }
+
+  private refreshPlayerSprite(): void {
+    if (!this.player) return;
+    const desired = this.resolvePlayerTexture();
+    if (this.player.texture.key !== desired && this.textures.exists(desired)) {
+      this.player.setTexture(desired);
+    }
+    this.applyPlayerDisplaySize();
+  }
+
+  private refreshPlayerTextureIfNeeded(): void {
+    const desired = this.resolvePlayerTexture();
+    if (this.player.texture.key !== desired && this.textures.exists(desired)) {
+      this.player.setTexture(desired);
+      this.applyPlayerDisplaySize();
+    }
+  }
+
+  private applyPlayerDisplaySize(multX = 1, multY = 1): void {
+    // Bottom-aligned 256×256 PNGs already bake natural egg < baby < youth < adult scale!
+    const isHd = this.player.texture.key.startsWith('hd_pet_');
+    const baseH = isHd ? 106 : 74;
+    const tex = this.player.texture.getSourceImage() as
+      | HTMLImageElement
+      | HTMLCanvasElement
+      | undefined;
+    const aspect = tex && tex.height > 0 ? tex.width / tex.height : 1;
+    this.player.setDisplaySize(baseH * aspect * multX, baseH * multY);
   }
 
   private refreshClinicAlert(): void {
@@ -1258,94 +1243,69 @@ export class HomesteadScene extends Phaser.Scene {
       this.currentState.activity === 'sick' ||
       this.currentState.activity === 'clinic' ||
       this.currentState.activity === 'runaway';
-    this.clinicAlertIcon.setVisible(urgent);
+    this.clinicAlertBadge.setVisible(urgent);
   }
 
   // ==================== PROXIMITY & PROMPTS ====================
 
-  private landmarkAtTile(col: number, row: number): LandmarkZone | null {
-    for (const lm of LANDMARKS) {
-      if (
-        col >= lm.clickMinCol &&
-        col <= lm.clickMaxCol &&
-        row >= lm.clickMinRow &&
-        row <= lm.clickMaxRow
-      ) {
-        return lm;
+  private findNearestLandmarkInRange(): LandmarkId | null {
+    const ids: LandmarkId[] = ['kitchen', 'shop', 'clinic', 'well'];
+    let best: LandmarkId | null = null;
+    let bestDist = Infinity;
+
+    for (const id of ids) {
+      const lm = this.layout.landmarks[id];
+      const d = Phaser.Math.Distance.Between(
+        this.playerX,
+        this.playerY,
+        lm.standX * WORLD_BASE_WIDTH,
+        lm.standY * WORLD_BASE_HEIGHT,
+      );
+      if (d <= 105 && d < bestDist) {
+        bestDist = d;
+        best = id;
       }
     }
-    return null;
+    return best;
   }
 
-  private findNearestLandmarkInRange(): LandmarkZone | null {
-    let closest: LandmarkZone | null = null;
-    let closestDist = Infinity;
-
-    for (const lm of LANDMARKS) {
-      const ax = lm.anchorCol * TILE_SIZE + TILE_SIZE / 2;
-      const ay = lm.anchorRow * TILE_SIZE + TILE_SIZE / 2;
-      const d = Phaser.Math.Distance.Between(this.player.x, this.player.y, ax, ay);
-      if (d <= lm.interactRadiusPx && d < closestDist) {
-        closestDist = d;
-        closest = lm;
+  private findNearestPlotInRange(maxDist: number): number | null {
+    let bestId: number | null = null;
+    let bestDist = Infinity;
+    for (const pv of this.plotVisuals) {
+      const d = Phaser.Math.Distance.Between(this.playerX, this.playerY, pv.x, pv.y);
+      if (d <= maxDist && d < bestDist) {
+        bestDist = d;
+        bestId = pv.tileId;
       }
     }
-    return closest;
-  }
-
-  private findFacingOrUnderFarmTile(): number | null {
-    const here = pxToTile(this.player.x, this.player.y);
-    const under = farmTileIdAt(here.col, here.row);
-    if (under !== null) return under;
-
-    const offsets: Record<Direction, [number, number]> = {
-      down: [0, 1],
-      up: [0, -1],
-      left: [-1, 0],
-      right: [1, 0],
-    };
-    const [dc, dr] = offsets[this.playerDir];
-    return farmTileIdAt(here.col + dc, here.row + dr);
+    return bestId;
   }
 
   private updateNearbyPrompt(): void {
-    if (!this.player) return;
-
     let prompt: NearbyPrompt | null = null;
 
-    // Prioritize hovered farm tile tooltip when hovering directly
-    if (this.hoveredFarmTileId !== null) {
-      const tile = this.currentState.farm[this.hoveredFarmTileId];
-      if (tile) {
-        prompt = this.buildFarmPrompt(tile);
-      }
+    if (this.hoveredPlotId !== null) {
+      const tile = this.currentState.farm[this.hoveredPlotId];
+      if (tile) prompt = this.buildFarmPrompt(tile);
     } else if (this.hoveredLandmarkId !== null) {
-      const lm = LANDMARKS.find((l) => l.id === this.hoveredLandmarkId);
-      if (lm) {
-        prompt = {
-          kind: 'landmark',
-          label: lm.label,
-          sublabel: `点击前往并${lm.actionHint}`,
-          landmarkId: lm.id,
-        };
-      }
+      const meta = LANDMARK_META[this.hoveredLandmarkId];
+      prompt = {
+        kind: 'landmark',
+        label: meta.label,
+        sublabel: `点击前往并${meta.actionHint}`,
+        landmarkId: this.hoveredLandmarkId,
+      };
     } else {
-      const near = this.findNearestLandmarkInRange();
-      if (near) {
+      const nearLm = this.findNearestLandmarkInRange();
+      if (nearLm) {
+        const meta = LANDMARK_META[nearLm];
         prompt = {
           kind: 'landmark',
-          label: near.label,
-          sublabel: `按 E 或点击 ${near.actionHint}`,
-          landmarkId: near.id,
+          label: meta.label,
+          sublabel: `按 E 或点击 ${meta.actionHint}`,
+          landmarkId: nearLm,
         };
-      } else {
-        const farmId = this.findFacingOrUnderFarmTile();
-        if (farmId !== null) {
-          const tile = this.currentState.farm[farmId];
-          if (tile) {
-            prompt = this.buildFarmPrompt(tile);
-          }
-        }
       }
     }
 
@@ -1381,15 +1341,12 @@ export class HomesteadScene extends Phaser.Scene {
       return {
         kind: 'farm',
         tileId: tile.id,
-        label: `${crop.name} · 已成熟！`,
+        label: `${crop.name} · 已成熟`,
         sublabel: '点击或按 E 立刻收获',
       };
     }
     const pct = Math.floor(tile.growthProgress * 100);
-    const flags = [
-      tile.watered ? '已浇水' : '需浇水',
-      tile.fertilized ? '已施肥' : '',
-    ]
+    const flags = [tile.watered ? '已浇水' : '可浇水', tile.fertilized ? '已施肥' : '']
       .filter(Boolean)
       .join(' · ');
     return {
@@ -1403,34 +1360,36 @@ export class HomesteadScene extends Phaser.Scene {
   // ==================== PARTICLES & FLOATING TEXT ====================
 
   private spawnBurstParticles(fx: WorldFxKind, x: number, y: number): void {
-    const textureMap: Partial<Record<WorldFxKind, string>> = {
-      water: 'icon_water_drop',
-      fertilize: 'icon_sparkle',
-      harvest: 'icon_sparkle',
-      heart: 'icon_heart',
-      sparkle: 'icon_sparkle',
+    const texMap: Partial<Record<WorldFxKind, string>> = {
+      water: 'hd_icon_water',
+      fertilize: 'hd_icon_sparkle',
+      harvest: 'hd_icon_sparkle',
+      heart: 'hd_icon_heart',
+      sparkle: 'hd_icon_sparkle',
     };
-    const texKey = textureMap[fx];
-    const count = fx === 'harvest' || fx === 'sparkle' ? 8 : 6;
+    const texKey = texMap[fx];
+    const hasIcon = Boolean(texKey && this.textures.exists(texKey));
+    const count = fx === 'harvest' || fx === 'water' ? 8 : 6;
 
     for (let i = 0; i < count; i += 1) {
-      const angle = (Math.PI * 2 * i) / count + Phaser.Math.FloatBetween(-0.3, 0.3);
-      const dist = Phaser.Math.Between(12, 24);
+      const angle = (Math.PI * 2 * i) / count + Phaser.Math.FloatBetween(-0.28, 0.28);
+      const dist = Phaser.Math.Between(22, 46);
       const targetX = x + Math.cos(angle) * dist;
-      const targetY = y + Math.sin(angle) * dist - Phaser.Math.Between(6, 14);
+      const targetY =
+        fx === 'water'
+          ? y + Phaser.Math.Between(-18, 18)
+          : y + Math.sin(angle) * dist - Phaser.Math.Between(12, 26);
 
-      if (texKey && this.textures.exists(texKey)) {
-        const sprite = this.add
-          .image(x, y, texKey)
-          .setScale(0.75)
-          .setDepth(1300);
+      if (hasIcon && texKey) {
+        const sprite = this.add.image(x, y, texKey).setDepth(1330);
+        sprite.setDisplaySize(16, 16);
         this.tweens.add({
           targets: sprite,
           x: targetX,
           y: targetY,
           alpha: 0,
-          scale: 0.45,
-          duration: 520,
+          scale: sprite.scale * 0.55,
+          duration: 560,
           ease: 'Cubic.easeOut',
           onComplete: () => sprite.destroy(),
         });
@@ -1443,17 +1402,16 @@ export class HomesteadScene extends Phaser.Scene {
             : i % 2 === 0
               ? 0x7bc950
               : 0xd9f29e;
-        const px = this.add
-          .rectangle(x, y, 4, 4, color, 1)
-          .setDepth(1300);
+        const puff = this.add.circle(x, y, 4.5, color, 0.92).setDepth(1330);
         this.tweens.add({
-          targets: px,
+          targets: puff,
           x: targetX,
           y: targetY,
           alpha: 0,
-          duration: 460,
+          scale: 0.4,
+          duration: 500,
           ease: 'Quad.easeOut',
-          onComplete: () => px.destroy(),
+          onComplete: () => puff.destroy(),
         });
       }
     }
@@ -1466,33 +1424,32 @@ export class HomesteadScene extends Phaser.Scene {
     fx: WorldFxKind,
   ): void {
     const colorMap: Record<WorldFxKind, string> = {
-      till: '#ffe9b8',
-      plant: '#c8f7a6',
-      water: '#aee8ff',
-      fertilize: '#ffe77a',
-      harvest: '#ffdf6b',
-      heart: '#ffb3c1',
-      sparkle: '#fff3ba',
+      till: '#ffeab8',
+      plant: '#cdf8aa',
+      water: '#b5ecff',
+      fertilize: '#ffe97a',
+      harvest: '#ffe26d',
+      heart: '#ffb7c5',
+      sparkle: '#fff5be',
     };
 
     const label = this.add
       .text(x, y, text, {
         fontFamily: '"PingFang SC", "Microsoft YaHei", sans-serif',
-        fontSize: '11px',
+        fontSize: '15px',
         fontStyle: 'bold',
         color: colorMap[fx] ?? '#fff6e0',
         stroke: '#3b2116',
-        strokeThickness: 3,
+        strokeThickness: 4,
       })
       .setOrigin(0.5)
-      .setResolution(2)
-      .setDepth(1360);
+      .setDepth(1370);
 
     this.tweens.add({
       targets: label,
-      y: y - 24,
+      y: y - 34,
       alpha: 0,
-      duration: 1150,
+      duration: 1200,
       ease: 'Cubic.easeOut',
       onComplete: () => label.destroy(),
     });

@@ -47,8 +47,8 @@ fn show_or_create_homestead(app: &AppHandle) -> Result<(), String> {
         WebviewUrl::App("index.html?window=homestead".into()),
     )
     .title("Critter Homestead")
-    .inner_size(960.0, 640.0)
-    .min_inner_size(800.0, 540.0)
+    .inner_size(960.0, 540.0)
+    .min_inner_size(800.0, 450.0)
     .resizable(true)
     .decorations(true)
     .transparent(false)

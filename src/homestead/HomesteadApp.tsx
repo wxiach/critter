@@ -54,11 +54,20 @@ import {
   type WorldFxKind,
 } from './HomesteadScene';
 import {
+  HdItemIcon,
+  HdPortrait,
   HomesteadModals,
-  PixelItemIcon,
-  PixelPortrait,
+  UiIcon,
   type HomesteadModalId,
 } from './HomesteadModals';
+import {
+  WORLD_BASE_HEIGHT,
+  WORLD_BASE_WIDTH,
+  createDefaultHomesteadLayout,
+  loadHomesteadLayout,
+  type NormalizedHomesteadLayout,
+  type UiIconKey,
+} from './homesteadAssets';
 import { getDayPhaseVisual, type LandmarkId } from './mapLayout';
 import './homestead.css';
 
@@ -67,24 +76,157 @@ interface ToastEntry {
   text: string;
 }
 
-const TOOL_BUTTONS: ReadonlyArray<{
-  id: FarmTool;
+const TOOL_SLOTS: ReadonlyArray<{
+  id: Exclude<FarmTool, 'plant'>;
   keyNum: string;
-  icon: string;
+  icon: UiIconKey;
   label: string;
 }> = [
-  { id: 'auto', keyNum: '1', icon: '✨', label: '智能' },
-  { id: 'till', keyNum: '2', icon: '⛏️', label: '锄地' },
-  { id: 'plant', keyNum: '3', icon: '🌱', label: '播种' },
-  { id: 'water', keyNum: '4', icon: '💧', label: '浇水' },
-  { id: 'fertilize', keyNum: '5', icon: '⭐', label: '施肥' },
-  { id: 'harvest', keyNum: '6', icon: '🧺', label: '收获' },
+  { id: 'auto', keyNum: '1', icon: 'tool-auto', label: '智能耕作（自动翻土/播种/浇水/收获）' },
+  { id: 'till', keyNum: '2', icon: 'tool-hoe', label: '锄头（翻土）' },
+  { id: 'water', keyNum: '3', icon: 'tool-water', label: '水壶（浇水加速）' },
+  { id: 'fertilize', keyNum: '4', icon: 'tool-fertilizer', label: '有机肥（施肥加速）' },
+  { id: 'harvest', keyNum: '5', icon: 'tool-basket', label: '收获篮（采收作物）' },
 ];
 
 function formatClock(date: Date): string {
   const hh = String(date.getHours()).padStart(2, '0');
   const mm = String(date.getMinutes()).padStart(2, '0');
   return `${hh}:${mm}`;
+}
+
+function getShortWeatherChar(phase: 'morning' | 'day' | 'evening' | 'night'): string {
+  switch (phase) {
+    case 'morning':
+      return '晨';
+    case 'day':
+      return '晴';
+    case 'evening':
+      return '暮';
+    case 'night':
+      return '夜';
+  }
+}
+
+function PocketWatchDial({ now }: { now: Date }): React.JSX.Element {
+  const visual = getDayPhaseVisual(now);
+  const shortChar = getShortWeatherChar(visual.phase);
+  const hours = now.getHours() % 12;
+  const mins = now.getMinutes();
+  // Map 12h clock onto a cozy top-arc sweep (-65deg .. +65deg)
+  const handAngle = ((hours + mins / 60) / 12) * 130 - 65;
+
+  const skyTop =
+    visual.phase === 'night'
+      ? '#1f3361'
+      : visual.phase === 'evening'
+        ? '#e5884a'
+        : visual.phase === 'morning'
+          ? '#8ec8eb'
+          : '#7bc3ed';
+  const skyBottom =
+    visual.phase === 'night'
+      ? '#496394'
+      : visual.phase === 'evening'
+        ? '#fad089'
+        : visual.phase === 'morning'
+          ? '#fde4ae'
+          : '#dff2fb';
+
+  return (
+    <div className="hs-pocket-watch" title={`本地真实时间 ${formatClock(now)} (${visual.label})`}>
+      <svg className="hs-watch-crown" viewBox="0 0 24 12" aria-hidden="true">
+        <circle
+          cx="12"
+          cy="6"
+          r="4.5"
+          fill="#ecc160"
+          stroke="#3b2116"
+          strokeWidth="2"
+        />
+        <circle cx="12" cy="6" r="1.8" fill="#8b5518" />
+        <rect x="9" y="8.5" width="6" height="3.5" rx="1" fill="#d39635" stroke="#3b2116" strokeWidth="1.4" />
+      </svg>
+
+      <div className="hs-watch-dial">
+        <svg className="hs-watch-sky" viewBox="0 0 80 40" aria-hidden="true">
+          <defs>
+            <linearGradient id="hsWatchSkyGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={skyTop} />
+              <stop offset="100%" stopColor={skyBottom} />
+            </linearGradient>
+          </defs>
+          <rect x="0" y="0" width="80" height="40" fill="url(#hsWatchSkyGrad)" />
+
+          {visual.phase === 'night' ? (
+            <>
+              <circle cx="20" cy="14" r="1.4" fill="#fff8d1" />
+              <circle cx="34" cy="9" r="1.1" fill="#fff8d1" />
+              <circle cx="48" cy="12" r="1.3" fill="#fff8d1" />
+              <path
+                d="M61 11 A7 7 0 1 0 67 21 A5.4 5.4 0 1 1 61 11 Z"
+                fill="#ffe98a"
+                stroke="#3b2116"
+                strokeWidth="1"
+              />
+            </>
+          ) : (
+            <>
+              {/* Puffy left cloud */}
+              <g fill="#fffdf6" opacity="0.9">
+                <circle cx="17" cy="24" r="6" />
+                <circle cx="24" cy="22" r="7" />
+                <circle cx="31" cy="25" r="5" />
+                <rect x="13" y="24" width="22" height="6" rx="3" />
+              </g>
+              {/* Golden sun */}
+              <g transform="translate(59, 17)">
+                <circle cx="0" cy="0" r="6.2" fill="#ffd84d" stroke="#8a4c14" strokeWidth="1.2" />
+                <g stroke="#f0a828" strokeWidth="1.3" strokeLinecap="round">
+                  <line x1="0" y1="-9.5" x2="0" y2="-7.8" />
+                  <line x1="0" y1="7.8" x2="0" y2="9.5" />
+                  <line x1="-9.5" y1="0" x2="-7.8" y2="0" />
+                  <line x1="7.8" y1="0" x2="9.5" y2="0" />
+                  <line x1="-6.8" y1="-6.8" x2="-5.4" y2="-5.4" />
+                  <line x1="5.4" y1="5.4" x2="6.8" y2="6.8" />
+                  <line x1="-6.8" y1="6.8" x2="-5.4" y2="5.4" />
+                  <line x1="5.4" y1="-5.4" x2="6.8" y2="-6.8" />
+                </g>
+              </g>
+            </>
+          )}
+
+          {/* Horizon grass strip */}
+          <path d="M0 35 Q20 31 40 35 T80 35 L80 40 L0 40 Z" fill="#85ba59" opacity="0.82" />
+
+          {/* Subtle vintage brass dial ticks */}
+          <g stroke="#5c3314" strokeWidth="1.2" strokeLinecap="round" opacity="0.7">
+            <line x1="40" y1="2" x2="40" y2="6" />
+            <line x1="15" y1="12" x2="18" y2="15" />
+            <line x1="65" y1="12" x2="62" y2="15" />
+          </g>
+
+          {/* Live brass clock hand */}
+          <g transform={`translate(40, 38) rotate(${handAngle})`}>
+            <path
+              d="M-2.2 0 L0 -23 L2.2 0 Z"
+              fill="#e3a845"
+              stroke="#3b2116"
+              strokeWidth="1.2"
+              strokeLinejoin="round"
+            />
+          </g>
+          <circle cx="40" cy="38" r="3.6" fill="#f1c562" stroke="#3b2116" strokeWidth="1.3" />
+        </svg>
+      </div>
+
+      <div className="hs-oak-panel hs-watch-readout">
+        <div className="hs-parchment-inset hs-watch-readout-inner">
+          {formatClock(now)} {shortChar}
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export function HomesteadApp(): JSX.Element {
@@ -97,15 +239,15 @@ export function HomesteadApp(): JSX.Element {
   const [nearbyPrompt, setNearbyPrompt] = useState<NearbyPrompt | null>(null);
   const [toasts, setToasts] = useState<ToastEntry[]>([]);
   const [ffOpen, setFfOpen] = useState(false);
-  const [zoomMode, setZoomMode] = useState<1 | 2>(2);
   const [clockNow, setClockNow] = useState(() => new Date());
 
-  // Refs for synchronous Phaser <-> React reads without stale closures
+  // Synchronous refs for Phaser <-> React bridge without stale closures
   const stateRef = useRef<SaveState>(state);
   const loadedRef = useRef<boolean>(loaded);
   const isFirstAdoptionRef = useRef<boolean>(isFirstAdoption);
   const toolRef = useRef<FarmTool>(selectedTool);
   const seedRef = useRef<CropId>(selectedSeed);
+  const layoutRef = useRef<NormalizedHomesteadLayout>(createDefaultHomesteadLayout());
   const phaserHostRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<HomesteadScene | null>(null);
   const toastCounterRef = useRef(1);
@@ -162,6 +304,19 @@ export function HomesteadApp(): JSX.Element {
     },
     [commitState, pushToast],
   );
+
+  // 0. Load measured manifest coordinates from /assets/manifest.json
+  useEffect(() => {
+    let active = true;
+    void loadHomesteadLayout().then((resolved) => {
+      if (!active) return;
+      layoutRef.current = resolved;
+      sceneRef.current?.applyLayout(resolved);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // 1. Initial load & cross-window save sync
   useEffect(() => {
@@ -228,8 +383,17 @@ export function HomesteadApp(): JSX.Element {
       if (events.length > 0) {
         const latest = events[events.length - 1]!;
         pushToast(latest.message);
-        if (latest.type === 'crop_ready' || latest.type === 'hatched' || latest.type === 'stage_evolved') {
-          sceneRef.current?.spawnWorldEffect('sparkle', undefined, undefined, latest.type === 'crop_ready' ? '作物成熟!' : '成长进化!');
+        if (
+          latest.type === 'crop_ready' ||
+          latest.type === 'hatched' ||
+          latest.type === 'stage_evolved'
+        ) {
+          sceneRef.current?.spawnWorldEffect(
+            'sparkle',
+            undefined,
+            undefined,
+            latest.type === 'crop_ready' ? '作物成熟!' : '成长进化!',
+          );
         }
         if (loadedRef.current && !isFirstAdoptionRef.current) {
           void persistSave(ticked);
@@ -256,13 +420,13 @@ export function HomesteadApp(): JSX.Element {
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, []);
 
-  // Local clock label refresh
+  // Local clock refresh
   useEffect(() => {
     const id = window.setInterval(() => setClockNow(new Date()), 15_000);
     return () => window.clearInterval(id);
   }, []);
 
-  // Tool number hotkeys 1..6 when no modal open
+  // Tool hotkeys 1..6 when no modal open
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {
       if (modal !== null) return;
@@ -275,16 +439,26 @@ export function HomesteadApp(): JSX.Element {
       ) {
         return;
       }
-      const match = TOOL_BUTTONS.find((b) => b.keyNum === ev.key);
-      if (match) {
-        setSelectedTool(match.id);
+      const toolSlot = TOOL_SLOTS.find((b) => b.keyNum === ev.key);
+      if (toolSlot) {
+        setSelectedTool(toolSlot.id);
+        return;
+      }
+      if (ev.key === '6') {
+        if (toolRef.current === 'plant') {
+          const idx = ALL_CROP_IDS.indexOf(seedRef.current);
+          const next = ALL_CROP_IDS[(idx + 1) % ALL_CROP_IDS.length]!;
+          setSelectedSeed(next);
+        } else {
+          setSelectedTool('plant');
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [modal]);
 
-  // Sync modal-open flag to Phaser so WASD never interferes with text inputs
+  // Pause Phaser keyboard controls while modals are open
   useEffect(() => {
     sceneRef.current?.setModalOpen(modal !== null);
   }, [modal]);
@@ -373,7 +547,6 @@ export function HomesteadApp(): JSX.Element {
         };
       }
 
-      // harvest
       const cropName = tile.cropId ? CROPS[tile.cropId].name : '作物';
       const res = harvestTile(curr, tileId, now);
       applyAction(res, { silentToast: false });
@@ -389,7 +562,7 @@ export function HomesteadApp(): JSX.Element {
   const handleLandmarkInteract = useCallback(
     (landmarkId: LandmarkId) => {
       if (landmarkId === 'well') {
-        pushToast('从清泉石井打了一桶清甜井水，水壶装满啦~');
+        pushToast('从清泉石井打了一桶清甜井水，水壶装满啦。');
         return;
       }
       setFfOpen(false);
@@ -406,7 +579,10 @@ export function HomesteadApp(): JSX.Element {
       applyAction(res);
       return {
         ok: res.ok,
-        floatingText: res.state.stage !== 'egg' ? '破壳出生啦!' : `孵化 ${Math.round(res.state.eggWarmth)}%`,
+        floatingText:
+          res.state.stage !== 'egg'
+            ? '破壳出生啦!'
+            : `孵化 ${Math.round(res.state.eggWarmth)}%`,
         fx: res.state.stage !== 'egg' ? 'sparkle' : 'heart',
       };
     }
@@ -414,12 +590,12 @@ export function HomesteadApp(): JSX.Element {
     applyAction(res);
     return {
       ok: res.ok,
-      floatingText: res.ok ? '♥ 心情+12' : res.message,
+      floatingText: res.ok ? '心情 +12' : res.message,
       fx: res.ok ? 'heart' : undefined,
     };
   }, [applyAction]);
 
-  // 4. Mount Phaser 3 Game (React 18 StrictMode safe)
+  // 4. Mount 60fps Phaser 3 Game (HD illustrated antialias: true, StrictMode safe)
   useEffect(() => {
     const host = phaserHostRef.current;
     if (!host) return;
@@ -428,6 +604,7 @@ export function HomesteadApp(): JSX.Element {
       getState: () => stateRef.current,
       getSelectedTool: () => toolRef.current,
       getSelectedSeed: () => seedRef.current,
+      getLayout: () => layoutRef.current,
       onFarmInteract: handleFarmInteract,
       onLandmarkInteract: handleLandmarkInteract,
       onPetSelfClick: handlePetSelfClick,
@@ -435,22 +612,22 @@ export function HomesteadApp(): JSX.Element {
     });
     sceneRef.current = scene;
 
-    const width = Math.max(320, host.clientWidth || 960);
-    const height = Math.max(220, host.clientHeight || 500);
+    const width = Math.max(320, host.clientWidth || WORLD_BASE_WIDTH);
+    const height = Math.max(220, host.clientHeight || WORLD_BASE_HEIGHT);
 
     const game = new Phaser.Game({
       type: Phaser.AUTO,
       parent: host,
       width,
       height,
-      backgroundColor: '#2a4421',
-      pixelArt: true,
-      antialias: false,
-      roundPixels: true,
+      backgroundColor: '#2f4b24',
+      pixelArt: false,
+      antialias: true,
+      roundPixels: false,
       render: {
-        pixelArt: true,
-        antialias: false,
-        roundPixels: true,
+        pixelArt: false,
+        antialias: true,
+        roundPixels: false,
       },
       scale: {
         mode: Phaser.Scale.RESIZE,
@@ -479,11 +656,6 @@ export function HomesteadApp(): JSX.Element {
     };
   }, [handleFarmInteract, handleLandmarkInteract, handlePetSelfClick]);
 
-  // Apply explicit zoom button changes
-  useEffect(() => {
-    sceneRef.current?.setIntegerZoom(zoomMode);
-  }, [zoomMode]);
-
   // ==================== MODAL & HUD ACTIONS ====================
 
   const handleCloseModal = useCallback(() => {
@@ -506,7 +678,7 @@ export function HomesteadApp(): JSX.Element {
         fx: 'sparkle',
         floatingText: `欢迎 ${fresh.name}!`,
       });
-      pushToast(`领养成功！欢迎「${fresh.name}」来到橡果田园~`);
+      pushToast(`领养成功！欢迎「${fresh.name}」来到橡果田园。`);
     },
     [commitState, pushToast],
   );
@@ -547,14 +719,13 @@ export function HomesteadApp(): JSX.Element {
       commitState(curr, {
         persist: true,
         fx: 'sparkle',
-        floatingText: `+${totalGold}G`,
+        floatingText: `+${totalGold} G`,
       });
-      pushToast(`一键售出 ${totalSold} 件农作物，收入 +${totalGold}G！`);
+      pushToast(`一键售出 ${totalSold} 件农作物，收入 +${totalGold} G！`);
     }
   }, [commitState, pushToast]);
 
-  // Derived HUD indicators
-  const dayVisual = getDayPhaseVisual(clockNow);
+  // Derived HUD state
   const ripeCount = state.farm.filter((t) => t.ready).length;
   const todayKey = getLocalDateKey(clockNow.getTime());
   const hasUnclaimedAllowance =
@@ -565,55 +736,101 @@ export function HomesteadApp(): JSX.Element {
     state.activity === 'clinic' ||
     state.activity === 'runaway';
 
-  const statMeters = [
-    { key: 'hunger', label: '饱食', val: Math.round(state.stats.hunger), color: '#e68c3a' },
-    { key: 'clean', label: '清洁', val: Math.round(state.stats.cleanliness), color: '#4da9d6' },
-    { key: 'mood', label: '心情', val: Math.round(state.stats.mood), color: '#e66c88' },
-    { key: 'energy', label: '体力', val: Math.round(state.stats.energy), color: '#6cb84d' },
+  const statItems: ReadonlyArray<{
+    key: 'hunger' | 'clean' | 'mood' | 'energy';
+    label: string;
+    icon: UiIconKey;
+    val: number;
+  }> = [
+    { key: 'hunger', label: '饱食', icon: 'stat-hunger', val: Math.round(state.stats.hunger) },
+    { key: 'clean', label: '清洁', icon: 'stat-clean', val: Math.round(state.stats.cleanliness) },
+    { key: 'mood', label: '心情', icon: 'stat-mood', val: Math.round(state.stats.mood) },
+    { key: 'energy', label: '体力', icon: 'stat-energy', val: Math.round(state.stats.energy) },
   ];
 
   return (
     <div className="hs-root">
-      {/* ==================== TOP OAK HUD BAR ==================== */}
-      <header className="hs-topbar hs-wood-bar">
-        <div className="hs-top-left">
-          <div className="hs-parchment-chip hs-identity-pill">
-            <PixelPortrait gender={state.gender} stage={state.stage} size={28} />
-            <span className="hs-pet-name" title={state.name}>
-              {state.name}
-            </span>
-            <span className="hs-stage-badge">{STAGE_LABELS[state.stage]}</span>
-            <button
-              type="button"
-              className={`hs-gender-btn ${state.gender === 'boy' ? 'hs-gender-boy' : 'hs-gender-girl'}`}
-              onClick={handleToggleGender}
-              title="点击切换男宝 / 女宝造型"
-            >
-              {GENDER_LABELS[state.gender]}
-            </button>
+      {/* ==================== FULL-BLEED PHASER 3 WORLD ==================== */}
+      <div
+        className="hs-stage-wrap"
+        onMouseDown={() => {
+          if (ffOpen) setFfOpen(false);
+        }}
+      >
+        <div ref={phaserHostRef} className="hs-phaser-host" />
+      </div>
+
+      {/* ==================== FLOATING CARVED-OAK HUD (1:1 MOCKUP) ==================== */}
+      <div className="hs-hud-layer">
+        {/* 1. Top-Left Character Plaque */}
+        <section className="hs-plaque-tl" aria-label="小精灵档案">
+          <div className="hs-plaque-top">
+            <div className="hs-oak-panel hs-portrait-frame">
+              <div className="hs-parchment-inset hs-portrait-inner">
+                <HdPortrait gender={state.gender} stage={state.stage} variant="closeup" size={48} />
+              </div>
+            </div>
+
+            <div className="hs-name-stack">
+              <div className="hs-oak-panel hs-name-plate">
+                <div className="hs-parchment-inset hs-name-plate-inner" title={state.name}>
+                  {state.name}
+                </div>
+                <svg className="hs-leaf-sprig" viewBox="0 0 22 16" aria-hidden="true">
+                  <path
+                    d="M3 12 C4 5, 11 2, 18 3 C16 10, 10 13, 3 12 Z"
+                    fill="#78b849"
+                    stroke="#3b2116"
+                    strokeWidth="1.6"
+                  />
+                  <path
+                    d="M11 12 C13 8, 17 7, 21 9 C19 13, 15 15, 11 12 Z"
+                    fill="#9ad15e"
+                    stroke="#3b2116"
+                    strokeWidth="1.4"
+                  />
+                </svg>
+              </div>
+
+              <div className="hs-stage-ribbon">
+                <span className="hs-stage-leaf" aria-hidden="true" />
+                <span>{STAGE_LABELS[state.stage]}</span>
+                <button
+                  type="button"
+                  className={`hs-gender-chip ${
+                    state.gender === 'boy' ? 'hs-gender-boy' : 'hs-gender-girl'
+                  }`}
+                  onClick={handleToggleGender}
+                  title="点击切换男宝 / 女宝造型"
+                >
+                  {GENDER_LABELS[state.gender]}
+                </button>
+              </div>
+            </div>
           </div>
 
-          <div className="hs-gold-pill" title="当前金币">
-            🪙 {state.gold}G
+          <div className="hs-oak-panel hs-coin-plaque" title="当前金币">
+            <div className="hs-parchment-inset hs-coin-inner">
+              <UiIcon icon="coin" size={16} />
+              <span>{state.gold} G</span>
+            </div>
           </div>
-        </div>
+        </section>
 
-        <div className="hs-top-center">
-          <div className="hs-parchment-chip hs-stats-row">
-            {statMeters.map((m) => (
+        {/* 2. Top-Center 4-Stat Ribbon */}
+        <section className="hs-stat-ribbon-wrap" aria-label="四维状态">
+          <div className="hs-oak-panel hs-stat-ribbon">
+            {statItems.map((s) => (
               <div
-                key={m.key}
-                className="hs-stat-item"
-                title={`${m.label}：${m.val}/100`}
+                key={s.key}
+                className="hs-stat-cell"
+                title={`${s.label}：${s.val}/100`}
               >
-                <span>{m.label}</span>
-                <div className="hs-stat-bar">
+                <UiIcon icon={s.icon} size={20} alt={s.label} />
+                <div className="hs-stat-trough">
                   <div
-                    className={`hs-stat-fill ${m.val <= 25 ? 'low' : ''}`}
-                    style={{
-                      width: `${Math.max(0, Math.min(100, m.val))}%`,
-                      background: m.val <= 20 ? '#d9483b' : m.color,
-                    }}
+                    className={`hs-stat-fill ${s.key} ${s.val <= 20 ? 'low' : ''}`}
+                    style={{ width: `${Math.max(0, Math.min(100, s.val))}%` }}
                   />
                 </div>
               </div>
@@ -622,129 +839,135 @@ export function HomesteadApp(): JSX.Element {
 
           {state.activity !== 'idle' && (
             <span
-              className={`hs-status-pill ${
+              className={`hs-activity-tag ${
                 clinicUrgent
-                  ? 'hs-status-warn'
+                  ? 'hs-activity-warn'
                   : state.activity === 'sleep'
-                    ? 'hs-status-sleep'
-                    : 'hs-parchment-chip'
+                    ? 'hs-activity-sleep'
+                    : 'hs-activity-calm'
               }`}
             >
               {ACTIVITY_LABELS[state.activity]}
             </span>
           )}
-        </div>
+        </section>
 
-        <div className="hs-top-right">
-          <span className="hs-clock-pill" title="本地真实时间与昼夜光照">
-            {dayVisual.icon} {formatClock(clockNow)} {dayVisual.label}
-          </span>
+        {/* 3. Top-Right Vintage Brass Pocket Watch & 3 Carved Wood Buttons */}
+        <section className="hs-watch-tr" aria-label="时间与系统控制">
+          <PocketWatchDial now={clockNow} />
 
-          <button
-            type="button"
-            className="hs-btn hs-btn-ghost"
-            title="立即保存进度"
-            onClick={() => {
-              void persistSave(stateRef.current);
-              pushToast('💾 田园存档已保存！');
-            }}
-          >
-            💾
-          </button>
-
-          <button
-            type="button"
-            className="hs-btn hs-btn-ghost"
-            title="重新领养 / 更换小精灵档案"
-            onClick={() => {
-              setFfOpen(false);
-              setIsFirstAdoption(false);
-              setModal('adopt');
-            }}
-          >
-            🌱 领养
-          </button>
-
-          <div className="hs-ff-wrap">
+          <div className="hs-watch-controls">
             <button
               type="button"
-              className={`hs-btn ${ffOpen ? 'hs-btn-active' : 'hs-btn-ghost'}`}
-              title="时间快进测试工具（立刻体验作物成熟与成长阶段）"
-              onClick={() => setFfOpen((v) => !v)}
+              className="hs-oak-panel hs-wood-sq-btn"
+              title="立即保存进度"
+              aria-label="保存进度"
+              onClick={() => {
+                void persistSave(stateRef.current);
+                pushToast('田园存档已保存！');
+              }}
             >
-              ⏩ 测试
+              <span className="hs-parchment-inset hs-wood-sq-face">
+                <UiIcon icon="btn-save" size={17} />
+              </span>
             </button>
-            {ffOpen && (
-              <div className="hs-ff-menu">
-                <div className="hs-ff-title">⏩ 时间快进测试</div>
-                <div className="hs-ff-grid">
-                  <button
-                    type="button"
-                    className="hs-btn"
-                    onClick={() => handleFastForward(10 * MINUTE_MS)}
-                  >
-                    +10 分钟
-                  </button>
-                  <button
-                    type="button"
-                    className="hs-btn"
-                    onClick={() => handleFastForward(2 * HOUR_MS)}
-                  >
-                    +2 小时
-                  </button>
-                  <button
-                    type="button"
-                    className="hs-btn"
-                    onClick={() => handleFastForward(DAY_MS)}
-                  >
-                    +1 天
-                  </button>
-                  <button
-                    type="button"
-                    className="hs-btn"
-                    onClick={() => handleFastForward(14 * DAY_MS)}
-                  >
-                    +14 天
-                  </button>
+
+            <button
+              type="button"
+              className={`hs-oak-panel hs-wood-sq-btn ${modal === 'adopt' ? 'active' : ''}`}
+              title="领养与档案设置"
+              aria-label="领养与档案设置"
+              onClick={() => {
+                setFfOpen(false);
+                setIsFirstAdoption(false);
+                setModal('adopt');
+              }}
+            >
+              <span className="hs-parchment-inset hs-wood-sq-face">
+                <UiIcon icon="btn-gear" size={17} />
+              </span>
+            </button>
+
+            <div className="hs-ff-wrap">
+              <button
+                type="button"
+                className={`hs-oak-panel hs-wood-sq-btn ${ffOpen ? 'active' : ''}`}
+                title="时间快进测试（体验作物成熟与成长阶段）"
+                aria-label="时间快进测试"
+                onClick={() => setFfOpen((v) => !v)}
+              >
+                <span className="hs-parchment-inset hs-wood-sq-face">
+                  <UiIcon icon="btn-fastforward" size={17} />
+                </span>
+              </button>
+
+              {ffOpen && (
+                <div className="hs-ff-menu">
+                  <div className="hs-ff-title">
+                    <UiIcon icon="btn-fastforward" size={14} />
+                    <span>时间快进测试</span>
+                  </div>
+                  <div className="hs-ff-grid">
+                    <button
+                      type="button"
+                      className="hs-btn"
+                      onClick={() => handleFastForward(10 * MINUTE_MS)}
+                    >
+                      +10 分钟
+                    </button>
+                    <button
+                      type="button"
+                      className="hs-btn"
+                      onClick={() => handleFastForward(2 * HOUR_MS)}
+                    >
+                      +2 小时
+                    </button>
+                    <button
+                      type="button"
+                      className="hs-btn"
+                      onClick={() => handleFastForward(DAY_MS)}
+                    >
+                      +1 天
+                    </button>
+                    <button
+                      type="button"
+                      className="hs-btn"
+                      onClick={() => handleFastForward(14 * DAY_MS)}
+                    >
+                      +14 天
+                    </button>
+                  </div>
+                  {state.stage === 'egg' && (
+                    <button
+                      type="button"
+                      className="hs-btn hs-btn-green"
+                      onClick={() => {
+                        const res = warmEgg(stateRef.current, Date.now());
+                        applyAction(res, {
+                          fx: res.state.stage !== 'egg' ? 'sparkle' : 'heart',
+                          floatingText:
+                            res.state.stage !== 'egg'
+                              ? '破壳出生啦!'
+                              : `孵化 ${Math.round(res.state.eggWarmth)}%`,
+                        });
+                      }}
+                    >
+                      <UiIcon icon="stat-mood" size={14} />
+                      <span>温暖蛋壳 (+25%)</span>
+                    </button>
+                  )}
                 </div>
-                {state.stage === 'egg' && (
-                  <button
-                    type="button"
-                    className="hs-btn hs-btn-green"
-                    onClick={() => {
-                      const res = warmEgg(stateRef.current, Date.now());
-                      applyAction(res, {
-                        fx: res.state.stage !== 'egg' ? 'sparkle' : 'heart',
-                        floatingText:
-                          res.state.stage !== 'egg'
-                            ? '破壳出生啦!'
-                            : `孵化 ${Math.round(res.state.eggWarmth)}%`,
-                      });
-                    }}
-                  >
-                    🥚 温暖蛋壳 (+25%)
-                  </button>
-                )}
-              </div>
-            )}
+              )}
+            </div>
           </div>
-        </div>
-      </header>
+        </section>
 
-      {/* ==================== PHASER 3 WALKABLE STAGE ==================== */}
-      <div
-        className="hs-stage-wrap"
-        onMouseDown={() => {
-          if (ffOpen) setFfOpen(false);
-        }}
-      >
-        <div ref={phaserHostRef} className="hs-phaser-host" />
-
-        {/* Top-left actionable alerts */}
-        <div className="hs-overlay-top-left">
+        {/* Actionable Status Alerts (left side below plaque) */}
+        <div className="hs-alerts-col">
           {loaded && state.stage === 'egg' && (
             <div className="hs-alert-banner">
-              <span>🥚 橡果蛋保温进度 {Math.round(state.eggWarmth)}%</span>
+              <HdPortrait gender={state.gender} stage="egg" size={20} />
+              <span>孵化进度 {Math.round(state.eggWarmth)}%</span>
               <button
                 type="button"
                 className="hs-btn hs-btn-green"
@@ -767,12 +990,13 @@ export function HomesteadApp(): JSX.Element {
 
           {clinicUrgent && (
             <div className="hs-alert-banner urgent">
+              <UiIcon icon="nav-clinic" size={18} />
               <span>
                 {state.activity === 'sick'
-                  ? `🤒 ${state.name}正在发烧！`
+                  ? `${state.name}发烧啦！`
                   : state.activity === 'clinic'
-                    ? `🏥 ${state.name}在小镇诊所等你接回家！`
-                    : `💔 ${state.name}离家出走了，快去哄回吧！`}
+                    ? `${state.name}在诊所等你！`
+                    : `${state.name}离家出走了！`}
               </span>
               <button
                 type="button"
@@ -780,20 +1004,21 @@ export function HomesteadApp(): JSX.Element {
                 style={{ padding: '2px 8px', fontSize: 11 }}
                 onClick={() => setModal('clinic')}
               >
-                前往诊所
+                去诊所
               </button>
             </div>
           )}
 
           {ripeCount > 0 && (
             <div className="hs-alert-banner">
-              <span>✨ 菜地有 {ripeCount} 块作物已成熟，点击即可收获！</span>
+              <UiIcon icon="tool-basket" size={17} />
+              <span>{ripeCount} 块作物成熟可收获</span>
             </div>
           )}
         </div>
 
-        {/* Top-right live toasts */}
-        <div className="hs-overlay-top-right">
+        {/* Live Toast Notifications */}
+        <div className="hs-toasts-col">
           {toasts.map((t) => (
             <div key={t.id} className="hs-toast">
               {t.text}
@@ -801,23 +1026,7 @@ export function HomesteadApp(): JSX.Element {
           ))}
         </div>
 
-        {/* Bottom-left subtle controls hint + crisp integer zoom toggle */}
-        <div className="hs-overlay-bottom-left">
-          <button
-            type="button"
-            className="hs-btn hs-btn-ghost"
-            style={{ fontSize: 11, padding: '2px 7px' }}
-            title="切换整数像素镜头倍率 (1x 全景 / 2x 近景)"
-            onClick={() => setZoomMode((z) => (z === 2 ? 1 : 2))}
-          >
-            🔍 {zoomMode}x
-          </button>
-          <span className="hs-help-chip">
-            WASD/方向键 漫游 · 点击自动走动与耕作 · E 互动
-          </span>
-        </div>
-
-        {/* Bottom-center interactive proximity / hover prompt */}
+        {/* Proximity / Hover Interaction Pill */}
         {nearbyPrompt && !modal && (
           <button
             type="button"
@@ -844,109 +1053,129 @@ export function HomesteadApp(): JSX.Element {
             <span style={{ color: '#7a451c', fontWeight: 700 }}>{nearbyPrompt.sublabel}</span>
           </button>
         )}
-      </div>
 
-      {/* ==================== BOTTOM HOTBAR ==================== */}
-      <footer className="hs-bottombar hs-wood-bar">
-        <div className="hs-tool-strip">
-          {TOOL_BUTTONS.map((tool) => (
+        {/* 4. Bottom-Center Recessed Wooden Tool Hotbar (1:1 Mockup) */}
+        <nav className="hs-oak-panel hs-hotbar-bc" aria-label="农具与种子快捷栏">
+          {TOOL_SLOTS.map((slot) => (
             <button
-              key={tool.id}
+              key={slot.id}
               type="button"
-              className={`hs-tool-btn ${selectedTool === tool.id ? 'active' : ''}`}
-              onClick={() => setSelectedTool(tool.id)}
-              title={`快捷键 ${tool.keyNum}`}
+              className={`hs-slot ${selectedTool === slot.id ? 'active' : ''}`}
+              onClick={() => setSelectedTool(slot.id)}
+              title={`${slot.label} [快捷键 ${slot.keyNum}]`}
+              aria-label={slot.label}
             >
-              <span className="hs-key-cap">{tool.keyNum}</span>
-              <span>
-                {tool.icon} {tool.label}
-              </span>
-              {tool.id === 'fertilize' && (
-                <span style={{ fontSize: 10, opacity: 0.85 }}>
-                  ×{state.inventory.fertilizer ?? 0}
-                </span>
+              <UiIcon icon={slot.icon} size={26} />
+              {slot.id === 'fertilize' && (
+                <span className="hs-slot-qty">{state.inventory.fertilizer ?? 0}</span>
               )}
+              <span className="hs-slot-num">{slot.keyNum}</span>
             </button>
           ))}
 
-          {/* Inline seed selector */}
-          <div className="hs-seed-picker" title="选择要播种的作物种子">
-            {ALL_CROP_IDS.map((cropId) => {
-              const crop = CROPS[cropId];
-              const count = state.inventory[crop.seedItemId] ?? 0;
-              return (
-                <button
-                  key={cropId}
-                  type="button"
-                  className={`hs-seed-pill ${selectedSeed === cropId ? 'active' : ''} ${
-                    count === 0 ? 'empty' : ''
-                  }`}
-                  onClick={() => {
-                    setSelectedSeed(cropId);
-                    if (selectedTool !== 'auto') {
-                      setSelectedTool('plant');
-                    }
-                  }}
-                >
-                  <PixelItemIcon itemId={crop.seedItemId} size={15} />
-                  <span>{crop.name.slice(-2)}</span>
-                  <span>×{count}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
+          <span className="hs-slot-divider" aria-hidden="true" />
 
-        <div className="hs-action-strip">
+          {ALL_CROP_IDS.map((cropId) => {
+            const crop = CROPS[cropId];
+            const count = state.inventory[crop.seedItemId] ?? 0;
+            const isSelected = selectedSeed === cropId;
+            const isPlantActive = selectedTool === 'plant' && isSelected;
+
+            return (
+              <button
+                key={cropId}
+                type="button"
+                className={`hs-slot seed-slot ${isPlantActive ? 'active' : ''} ${
+                  count === 0 ? 'empty' : ''
+                }`}
+                style={
+                  isSelected && !isPlantActive
+                    ? { borderColor: '#548e2f', boxShadow: 'inset 0 0 0 1.5px #9fd669' }
+                    : undefined
+                }
+                title={`播种 ${crop.name}（剩余 ${count} 袋）[快捷键 6]`}
+                aria-label={`选择${crop.name}种子`}
+                onClick={() => {
+                  setSelectedSeed(cropId);
+                  if (selectedTool !== 'auto') {
+                    setSelectedTool('plant');
+                  }
+                }}
+              >
+                <HdItemIcon itemId={crop.seedItemId} size={24} />
+                <span className="hs-slot-qty">{count}</span>
+                {isSelected && <span className="hs-slot-num">6</span>}
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* 5. Bottom-Right 4 Carved-Oak Corner Nav Buttons (1:1 Mockup) */}
+        <nav className="hs-nav-br" aria-label="功能菜单">
           <button
             type="button"
-            className={`hs-btn ${modal === 'backpack' ? 'hs-btn-active' : ''}`}
+            className={`hs-oak-panel hs-nav-btn ${modal === 'backpack' ? 'active' : ''}`}
+            title="背包与喂食照料"
+            aria-label="背包与喂食照料"
             onClick={() => {
               setFfOpen(false);
               setModal('backpack');
             }}
-            title="背包与喂食照料"
           >
-            🎒 背包
+            <span className="hs-parchment-inset hs-nav-face">
+              <UiIcon icon="nav-backpack" size={26} />
+            </span>
           </button>
+
           <button
             type="button"
-            className={`hs-btn ${modal === 'kitchen' ? 'hs-btn-active' : ''}`}
+            className={`hs-oak-panel hs-nav-btn ${modal === 'kitchen' ? 'active' : ''}`}
+            title="橡木小屋 · 厨房料理与休整"
+            aria-label="厨房料理"
             onClick={() => {
               setFfOpen(false);
               setModal('kitchen');
             }}
-            title="橡木小屋厨房料理与休整"
           >
-            🍳 厨房
+            <span className="hs-parchment-inset hs-nav-face">
+              <UiIcon icon="nav-kitchen" size={26} />
+            </span>
           </button>
+
           <button
             type="button"
-            className={`hs-btn ${modal === 'shop' ? 'hs-btn-active' : ''}`}
+            className={`hs-oak-panel hs-nav-btn ${modal === 'shop' ? 'active' : ''}`}
+            title="村庄杂货铺（买种子/食物/出售作物）"
+            aria-label="村庄杂货铺"
             onClick={() => {
               setFfOpen(false);
               setModal('shop');
             }}
-            title="村庄杂货铺（买种子/食物/出售作物）"
           >
-            🏪 杂货铺
+            <span className="hs-parchment-inset hs-nav-face">
+              <UiIcon icon="nav-shop" size={26} />
+            </span>
           </button>
+
           <button
             type="button"
-            className={`hs-btn ${modal === 'clinic' ? 'hs-btn-active' : ''}`}
+            className={`hs-oak-panel hs-nav-btn ${modal === 'clinic' ? 'active' : ''}`}
+            title="小镇诊所、每日津贴与布告栏"
+            aria-label="小镇诊所与布告栏"
             onClick={() => {
               setFfOpen(false);
               setModal('clinic');
             }}
-            title="小镇诊所、每日津贴与布告栏"
           >
-            🏥 诊所
+            <span className="hs-parchment-inset hs-nav-face">
+              <UiIcon icon="nav-clinic" size={26} />
+            </span>
             {(clinicUrgent || hasUnclaimedAllowance) && <span className="hs-badge-dot" />}
           </button>
-        </div>
-      </footer>
+        </nav>
+      </div>
 
-      {/* ==================== OAK-PARCHMENT MODALS ==================== */}
+      {/* ==================== CARVED-OAK MODALS ==================== */}
       <HomesteadModals
         modal={modal}
         state={state}
@@ -958,14 +1187,14 @@ export function HomesteadApp(): JSX.Element {
           const res = buyItem(stateRef.current, itemId, qty);
           applyAction(res, {
             fx: 'sparkle',
-            floatingText: res.ok ? `-${(ITEMS[itemId].buyPrice ?? 0) * qty}G` : undefined,
+            floatingText: res.ok ? `-${(ITEMS[itemId].buyPrice ?? 0) * qty} G` : undefined,
           });
         }}
         onSell={(itemId, qty) => {
           const res = sellItem(stateRef.current, itemId, qty);
           applyAction(res, {
             fx: 'sparkle',
-            floatingText: res.ok ? `+${ITEMS[itemId].sellPrice * qty}G` : undefined,
+            floatingText: res.ok ? `+${ITEMS[itemId].sellPrice * qty} G` : undefined,
           });
         }}
         onSellAllCrops={handleSellAllCrops}
@@ -989,7 +1218,7 @@ export function HomesteadApp(): JSX.Element {
         }}
         onPet={() => {
           const res = petCritter(stateRef.current, Date.now());
-          applyAction(res, { fx: 'heart', floatingText: '♥ 心情+12' });
+          applyAction(res, { fx: 'heart', floatingText: '心情 +12' });
         }}
         onBathe={() => {
           const res = batheCritter(stateRef.current, Date.now());
@@ -1001,7 +1230,7 @@ export function HomesteadApp(): JSX.Element {
         }}
         onGift={() => {
           const res = giftCritter(stateRef.current, Date.now());
-          applyAction(res, { fx: 'heart', floatingText: '♥ 超开心!' });
+          applyAction(res, { fx: 'heart', floatingText: '超开心!' });
         }}
         onToggleSleep={() => {
           const res = toggleSleep(stateRef.current, Date.now());
@@ -1020,7 +1249,7 @@ export function HomesteadApp(): JSX.Element {
         }}
         onClaimAllowance={() => {
           const res = claimDailyAllowance(stateRef.current, Date.now());
-          applyAction(res, { fx: 'sparkle', floatingText: '+35G 津贴' });
+          applyAction(res, { fx: 'sparkle', floatingText: '+35 G 津贴' });
         }}
       />
     </div>

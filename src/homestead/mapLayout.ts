@@ -461,7 +461,7 @@ export function getDayPhaseVisual(date: Date = new Date()): DayPhaseVisual {
     return {
       phase: 'morning',
       label: '晨光',
-      icon: '🌅',
+      icon: 'morning',
       overlayColor: 0xffd28a,
       overlayAlpha: 0.1,
       firefliesActive: false,
@@ -472,7 +472,7 @@ export function getDayPhaseVisual(date: Date = new Date()): DayPhaseVisual {
     return {
       phase: 'day',
       label: '晴昼',
-      icon: '☀️',
+      icon: 'day',
       overlayColor: 0xfff5d6,
       overlayAlpha: 0.02,
       firefliesActive: false,
@@ -483,7 +483,7 @@ export function getDayPhaseVisual(date: Date = new Date()): DayPhaseVisual {
     return {
       phase: 'evening',
       label: '黄昏',
-      icon: '🌇',
+      icon: 'evening',
       overlayColor: 0xe87b35,
       overlayAlpha: 0.18,
       firefliesActive: true,
@@ -493,7 +493,7 @@ export function getDayPhaseVisual(date: Date = new Date()): DayPhaseVisual {
   return {
     phase: 'night',
     label: '星夜',
-    icon: '🌙',
+    icon: 'night',
     overlayColor: 0x1b2b52,
     overlayAlpha: 0.28,
     firefliesActive: true,

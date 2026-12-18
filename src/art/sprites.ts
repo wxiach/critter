@@ -34,6 +34,16 @@ import {
 
 export { PALETTE } from './palette';
 export { PixelBuffer } from './pixelBuffer';
+export * from './assets';
+export {
+  HD_PET_BUFFER_HEIGHT,
+  HD_PET_BUFFER_SCALE,
+  HD_PET_BUFFER_WIDTH,
+  HD_PET_CSS_HEIGHT,
+  HD_PET_CSS_WIDTH,
+  renderDesktopPetHd,
+  type HdDesktopPetRenderOptions,
+} from './petRenderer';
 export {
   PET_LOGICAL_WIDTH,
   PET_LOGICAL_HEIGHT,

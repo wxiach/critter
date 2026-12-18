@@ -19,6 +19,8 @@ Critter 是一款支持 Windows 和 macOS 的开源像素风桌面养成与田�
 ![橡果小精灵女版四阶段进化](assets/concept-acorn-girl.jpg)
 
 ![橡果小精灵桌面透明抠图六大日常状态](assets/concept-acorn-cutout.jpg)
+
+![田园农庄与雕花橡木羊皮纸 UI 视觉定稿](assets/concept-homestead-ui.jpg)
 - 像素精细度：桌面端强调清晰耐看，放弃早期 20×18 粗糙草图规格。桌面小宠采用 48×48 到 64×64 精细像素画布，大窗口漫游角色采用 32×32 到 32×48 精细像素画布；渲染统一采用整数倍最近邻缩放（`image-rendering: pixelated`），保证暖棕描边与五官细节锐利不发糊。
 - UI 迭代策略：前期优先跑通双窗口架构与核心玩法闭环，UI 保持干净可用，后续再统一重构和精修木纹羊皮纸视觉。
 
